@@ -7,7 +7,7 @@ function createBinStage(engine) {
     disposeGroup, disposeModel, drawSmears, dropPuddle, dustBurst, easeIn, easeOut, endDrag, exitCutMode, faceHas, faceMat, faceMid,
     faceRect, faceWorld, fitCamera, fits, floor, floorTex, freezeTowerPiece, hash32, hemi, hideGuide, keepPixels, lerp, lerpAngle,
     live, makeCanvas, newPiece, normCells, particles, partsFor, pieceTopTexture, placeShadow, poseArms, poseLegs, rand,
-    randomPoly, readRecord, recFaceOpts, renderer, resumeGame, rngFrom, roundRectPath, say, scene, screenOf, setCam, setMood,
+    releaseParticle, randomPoly, readRecord, recFaceOpts, renderer, resumeGame, rngFrom, roundRectPath, say, scene, screenOf, setCam, setEyesDull, setMood,
     sky, slabGeometry, sliceBlock, smooth, smoother, spawn, sun, tornFaces, tornRim, updateBin, updateCount, updateDrips, updateFace,
     updateParticles, updatePuddles, updateTween } = engine;
 
@@ -2211,7 +2211,7 @@ function bodyRecord(b, T, i) {
   if (b.isPart) return { color: b.color, face: !!b.hasFace, ts, cells: b.src.cells, w: b.src.w, h: b.src.h, axis: b.src.axis, ck: b.src.k, idx: b.src.idx };
   return { color: b.color, face: true, ts, cells: b.cells, w: b.w, h: b.h };
 }
-function dullEyes(p, dull) { if (p.m) for (const pu of p.m.pupils) for (const ch of pu.d.children) ch.visible = !dull; }
+function dullEyes(p, dull) { setEyesDull(p, dull); }
 // the ones this mould is for come over from where they were sitting, slowly
 function makeRescuePieces(R, walkIn) {
   clearPieces();
@@ -2719,7 +2719,7 @@ function nextRound(R) {
 function leaveForEdge(R) {
   for (const p of G.pieces) if (p.m) disposeModel(p);
   G.pieces = []; G.rackOrder = [];
-  for (let i = particles.length - 1; i >= 0; i--) if (particles[i].land) { scene.remove(particles[i].s); particles[i].s.material.dispose(); particles.splice(i, 1); }
+  for (let i = particles.length - 1; i >= 0; i--) if (particles[i].land) { releaseParticle(particles[i]); particles.splice(i, 1); }
   showOutside(true);
   const cv = makeCanvas(256, 256); drawTile(cv.getContext('2d'), 256, R.rec, 0);
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = Math.min(4, MAX_ANISO); keepPixels(tex);

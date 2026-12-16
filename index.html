@@ -1254,12 +1254,38 @@ function faceMat(mood, blink) {
   faceCache.set(key, m); return m;
 }
 const FACE_GEO = (() => { const g = new THREE.PlaneGeometry(1, 0.75); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 0.125 + uv.getY(i) * 0.75); g.rotateX(-Math.PI / 2); return g; })();
-const PUPIL_GEO = (() => { const g = new THREE.CircleGeometry(1, 24); g.rotateX(-Math.PI / 2); return g; })();
+// pupils and their two highlights share one geometry and material: one draw call per eye
+const PUPIL_GEO = (() => {
+  const base = new THREE.CircleGeometry(1, 24).toNonIndexed(); base.rotateX(-Math.PI / 2);
+  const pos = [], col = [], bp = base.attributes.position;
+  const add = (x, y, z, s, c) => { for (let i = 0; i < bp.count; i++) { pos.push(bp.getX(i) * s + x, bp.getY(i) * s + y, bp.getZ(i) * s + z); col.push(c[0], c[1], c[2]); } };
+  const DARK = [30 / 255, 21 / 255, 16 / 255], WHITE = [1, 1, 1];
+  add(0, 0, 0, 1, DARK); add(-0.32, 0.001, -0.34, 0.34, WHITE); add(0.3, 0.001, 0.32, 0.15, WHITE);
+  base.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere(); return g;
+})();
 // pupils are drawn after the (transparent) face picture, otherwise its white eyes paint over them
-const PUPIL_MAT = new THREE.MeshBasicMaterial({ color: 0x1e1510, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
-const SHINE_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, depthWrite: false });
+const PUPIL_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
+const PUPIL_MAT_DULL = new THREE.MeshBasicMaterial({ color: 0x1e1510, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
+function setEyesDull(p, dull) { if (!p.m) return; for (const pu of p.m.pupils) pu.d.material = dull ? PUPIL_MAT_DULL : PUPIL_MAT; }
 const LIMB_GEO = new THREE.CylinderGeometry(1, 1, 1, 10); LIMB_GEO.translate(0, 0.5, 0);
 const BALL_GEO = new THREE.SphereGeometry(1, 14, 10);
+// a leg is one cylinder and its foot lump, merged so it draws once
+const LEG_GEO = (() => {
+  const parts = [[LIMB_GEO, new THREE.Matrix4().makeScale(0.095, 0.3, 0.095)], [BALL_GEO, new THREE.Matrix4().compose(V3(0, 0.3, 0), new THREE.Quaternion(), V3(0.135, 0.085, 0.17))]];
+  const pos = [], nor = [], uv = [], p = V3(), n = V3(), nm = new THREE.Matrix3();
+  for (const [g0, m] of parts) {
+    const g = g0.index ? g0.toNonIndexed() : g0, gp = g.attributes.position, gn = g.attributes.normal, gu = g.attributes.uv;
+    nm.getNormalMatrix(m);
+    for (let i = 0; i < gp.count; i++) { p.fromBufferAttribute(gp, i).applyMatrix4(m); n.fromBufferAttribute(gn, i).applyMatrix3(nm).normalize(); pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); if (gu) uv.push(gu.getX(i), gu.getY(i)); }
+    if (g !== g0) g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.computeBoundingSphere(); return out;
+})();
 const UP = V3(0, 1, 0);
 
 function shadowTexture(p) {
@@ -1676,8 +1702,6 @@ function buildModel(p, src) {
       const g = new THREE.Group();
       g.position.set(e.x, TOP + 0.009, e.z); g.userData.base = g.position.clone(); if (e.room !== undefined) g.userData.room = e.room;
       const d = new THREE.Mesh(PUPIL_GEO, PUPIL_MAT); d.renderOrder = 3; g.add(d);
-      const sh = new THREE.Mesh(PUPIL_GEO, SHINE_MAT); sh.renderOrder = 4; sh.position.set(-0.32, 0.001, -0.34); sh.scale.setScalar(0.34); d.add(sh);
-      const sh2 = new THREE.Mesh(PUPIL_GEO, SHINE_MAT); sh2.renderOrder = 4; sh2.position.set(0.3, 0.001, 0.32); sh2.scale.setScalar(0.15); d.add(sh2);
       body.add(g); return { g, d };
     });
     // legs: two at the front edge, two at the back edge
@@ -1686,8 +1710,7 @@ function buildModel(p, src) {
     const addLeg = (cellX, cellZ, sx, front) => {
       const pivot = new THREE.Group();
       pivot.position.set(cellX + 0.5 - p.w / 2 + sx * 0.24, 0.16, (front ? cellZ + 1 - 0.16 : cellZ + 0.16) - p.h / 2);
-      const leg = new THREE.Mesh(LIMB_GEO, limbMat); leg.scale.set(0.095, 0.3, 0.095); pivot.add(leg);
-      const foot = new THREE.Mesh(BALL_GEO, limbMat); foot.scale.set(0.135, 0.085, 0.17); foot.position.y = 0.3; pivot.add(foot);
+      pivot.add(new THREE.Mesh(LEG_GEO, limbMat)); // leg and foot are one geometry
       const dir = V3(sx * 0.5, -0.62, front ? 0.62 : -0.62).normalize();
       pivot.quaternion.setFromUnitVectors(UP, dir); pivot.userData = { dir, sx, front, phase: (front ? 0 : Math.PI) + (sx > 0 ? Math.PI : 0) };
       body.add(pivot); legs.push(pivot);
@@ -1900,12 +1923,38 @@ function updateCam(dt) {
   if (G.camT < 1 && G.camTo) {
     G.camT = Math.min(1, G.camT + dt / G.camDur); const k = G.camEase(G.camT);
     camCur.pos.lerpVectors(G.camFrom.pos, G.camTo.pos, k); camCur.target.lerpVectors(G.camFrom.target, G.camTo.target, k); camCur.fov = lerp(G.camFrom.fov, G.camTo.fov, k);
+    applyCam();
   }
-  applyCam();
+}
+let resScale = 1, resRatio = 0, resAcc = 0, resN = 0, resSlow = 0, resFast = 0, resCool = 0, resBase = 0, resNoGain = false;
+function syncPixelRatio() {
+  const r = Math.max(0.5, Math.min(window.devicePixelRatio || 1, 2) * resScale);
+  if (r !== resRatio) { resRatio = r; renderer.setPixelRatio(r); }
+}
+function adaptRes(raw) {
+  if (document.hidden || !(raw > 0) || raw > 0.25) return;
+  resAcc += raw; resN++;
+  if (resAcc < 1.25) return;
+  const avg = resAcc / resN; resAcc = 0; resN = 0;
+  if (resCool > 0) resCool = Math.max(0, resCool - 1.25);
+  if (resBase > 0) { // the last drop should have helped: put it back if it did not
+    const base = resBase; resBase = 0;
+    if (avg > base * 0.94) { resScale = Math.min(1, resScale + 0.15); resCool = 20; resNoGain = true; resFast = resSlow = 0; syncPixelRatio(); return; }
+  }
+  if (avg > 1 / 42) {
+    resFast = 0;
+    if (++resSlow >= 2) {
+      resSlow = 0;
+      if (!resNoGain && resCool <= 0 && resScale > 0.55) { resBase = avg; resScale = Math.max(0.55, resScale - 0.15); syncPixelRatio(); }
+    }
+  } else if (avg < 1 / 58) {
+    resSlow = 0; resNoGain = false;
+    if (++resFast >= 4 && resScale < 1 && resCool <= 0) { resFast = 0; resScale = Math.min(1, resScale + 0.1); syncPixelRatio(); }
+  } else { resSlow = 0; resFast = 0; }
 }
 function resize() {
   const w = Math.max(1, stageEl.clientWidth), h = Math.max(1, stageEl.clientHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false);
+  syncPixelRatio(); renderer.setSize(w, h, false);
   camera.aspect = w / h;
   if (G.pieces.length && !BINW?.entering) {
     computeLayout(false); BIN.root.position.set(BIN.tgt.x, 0, BIN.tgt.z);
@@ -1945,16 +1994,28 @@ const SPR = {
   fly: canvasTex(64, 64, (c) => { c.fillStyle = 'rgba(210,230,255,.75)'; c.beginPath(); c.ellipse(20, 22, 15, 9, -0.6, 0, TAU); c.fill(); c.beginPath(); c.ellipse(44, 22, 15, 9, 0.6, 0, TAU); c.fill(); c.fillStyle = '#16120e'; c.beginPath(); c.ellipse(32, 36, 9, 13, 0, 0, TAU); c.fill(); c.beginPath(); c.arc(32, 24, 7, 0, TAU); c.fill(); c.fillStyle = '#7a1e12'; c.beginPath(); c.arc(28, 22, 3, 0, TAU); c.arc(36, 22, 3, 0, TAU); c.fill(); }),
 };
 const particles = [];
+const particlePools = new Map();
+function takeParticleSprite(kind) {
+  let s = particlePools.get(kind)?.pop();
+  if (!s) { s = new THREE.Sprite(new THREE.SpriteMaterial({ map: SPR[kind], transparent: true, depthWrite: false })); s.renderOrder = 6; s.userData.kind = kind; }
+  return s;
+}
+function releaseParticle(q) {
+  const s = q.s; if (s.parent) scene.remove(s);
+  const m = s.material; m.opacity = 1; m.rotation = 0; m.color.setRGB(1, 1, 1);
+  const pool = particlePools.get(s.userData.kind); if (pool) pool.push(s); else particlePools.set(s.userData.kind, [s]);
+}
 function spawn(kind, pos, vel, life, size, o = {}) {
   if (particles.length > 320) return;
-  const mat = new THREE.SpriteMaterial({ map: SPR[kind], transparent: true, depthWrite: false, opacity: o.op || 1, color: o.color || 0xffffff });
-  const s = new THREE.Sprite(mat); s.position.copy(pos); s.scale.setScalar(size); s.renderOrder = 6; scene.add(s);
-  particles.push({ s, vel: vel.clone(), life, t: 0, size, g: o.g ?? 6, grow: o.grow ?? 0, spin: o.spin || 0, op: o.op || 1, land: o.land || null, ground: o.land ? surfAt(pos.x, pos.z) : 0, stretch: o.stretch || 0 });
+  const s = takeParticleSprite(kind), mat = s.material;
+  mat.opacity = o.op || 1; mat.color.set(o.color || 0xffffff); mat.rotation = 0;
+  s.position.copy(pos); s.scale.setScalar(size); scene.add(s);
+  particles.push({ s, vel: vel.clone(), life, t: 0, size, g: o.g ?? 6, grow: o.grow ?? 0, spin: o.spin || 0, op: o.op || 1, land: o.land || null, ground: o.land ? surfAt(pos.x, pos.z) : 0, stretch: o.stretch || 0, lastOp: -1 });
 }
 // Airborne effects use world coordinates and must not land on the other board.
 function clearSceneParticles() {
   clearBonds();
-  for (const q of particles) { scene.remove(q.s); q.s.material.dispose(); }
+  for (const q of particles) releaseParticle(q);
   for (const q of SHARDS) scene.remove(q.s);
   particles.length = SHARDS.length = FL.drops.length = FL.tears.length = 0;
   if (FL.im) FL.im.count = FL.tim.count = 0;
@@ -1963,13 +2024,13 @@ function updateParticles(dt) {
   stretchBonds(dt); updateFluid(dt); updateShards(dt); updateDangles(dt);
   for (let i = particles.length - 1; i >= 0; i--) {
     const q = particles[i]; q.t += dt; const k = q.t / q.life;
-    if (q.land) { const sp = q.s.position, gy = juiceSurf(sp.x, sp.z); if ((sp.y <= gy + 0.02 && sp.y > gy - 0.16) || sp.y <= 0.02) { q.land(sp); scene.remove(q.s); q.s.material.dispose(); particles.splice(i, 1); continue; } }
-    if (k >= 1) { scene.remove(q.s); q.s.material.dispose(); particles.splice(i, 1); continue; }
+    if (q.land) { const sp = q.s.position, gy = juiceSurf(sp.x, sp.z); if ((sp.y <= gy + 0.02 && sp.y > gy - 0.16) || sp.y <= 0.02) { q.land(sp); releaseParticle(q); particles.splice(i, 1); continue; } }
+    if (k >= 1) { releaseParticle(q); particles.splice(i, 1); continue; }
     q.vel.y -= q.g * dt; q.s.position.addScaledVector(q.vel, dt);
     if (q.stretch) { const sp = Math.min(2.2, 1 + Math.abs(q.vel.y) * q.stretch); q.s.scale.set(q.size / Math.sqrt(sp), q.size * sp, 1); }
     else q.s.scale.setScalar(q.size * (1 + q.grow * k));
-    if (!q.land) q.s.material.opacity = q.op * (1 - smooth((k - 0.55) / 0.45));
-    q.s.material.rotation += q.spin * dt;
+    if (!q.land) { const op = q.op * (1 - smooth((k - 0.55) / 0.45)); if (op !== q.lastOp) { q.lastOp = op; q.s.material.opacity = op; } }
+    if (q.spin) q.s.material.rotation += q.spin * dt;
   }
 }
 function dustBurst(pos, n = 5, sz = 0.5) { sz *= Math.max(0.55, G.rackScale * 1.4); for (let i = 0; i < n; i++) spawn('dust', pos.clone().add(V3(rand(-.3, .3), 0.1, rand(-.2, .2))), V3(rand(-1.2, 1.2), rand(0.4, 1.2), rand(-0.6, 0.8)), rand(0.45, 0.8), sz * rand(.7, 1.2), { g: 0.6, grow: 1.4, op: 0.85 }); }
@@ -2168,19 +2229,20 @@ function liftEdge(p){
     clinging.push({p,rig,local,foot,t:0,s});
   }
 }
+const _bdC = V3(), _bdM = V3(), _bdE = V3(), _bdP = V3();
 function stretchBonds(dt){
   for(let i=clinging.length-1;i>=0;i--){
     const b=clinging[i];b.t+=dt;
     if(!b.p.m||b.t>0.30||b.p.state==='board'||b.p.state==='bin'){
       scene.remove(b.rig);clinging.splice(i,1);continue;
     }
-    const a=b.foot,c=b.p.m.body.localToWorld(b.local.clone()),len=c.distanceTo(a);
+    const a=b.foot,c=b.p.m.body.localToWorld(_bdC.copy(b.local)),len=c.distanceTo(a);
     if(!b.breakAt&&(len>1.7*b.s || b.t>0.17)) b.breakAt=b.t;
     const k=b.breakAt?clamp((b.t-b.breakAt)/0.10):0;
-    const mid=a.clone().lerp(c,0.48);mid.y-=0.054*b.s;
+    const mid=_bdM.copy(a).lerp(c,0.48);mid.y-=0.054*b.s;
     for(let h=0;h<2;h++){
       const p=h?c:a, tube=b.rig.children[h*2],drop=b.rig.children[h*2+1];
-      const end=mid.clone().lerp(p,easeOut(k)),d=end.clone().sub(p);
+      const end=_bdE.copy(mid).lerp(p,easeOut(k)),d=_bdP.copy(end).sub(p);
       if(len>2.1*b.s)d.setLength(Math.min(d.length(),0.24*b.s*(1-k)));
       const r=b.s*(0.056-0.031*clamp(len/b.s))*(1-k);
       tube.position.copy(p);tube.scale.set(r,d.length(),r);
@@ -2310,6 +2372,7 @@ function overBoardXZ(x, z) { const h = INSET / 2 + 0.05; return Math.abs(x) <= h
 
 /* ---------- 11. character animation ---------- */
 const _v = V3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _armD = V3(), _armS = V3(), _legD = V3(), _clV = V3(), _eP = V3();
 function setMood(p, mood, dur = 0) { if (dur > 0) { p.tmpMood = mood; p.tmpUntil = G.time + dur; } else p.mood = mood; }
 function curMood(p) { return (p.tmpUntil > G.time) ? p.tmpMood : p.mood; }
 // A reaction may briefly change a face, never the puzzle state or the
@@ -2323,7 +2386,7 @@ function remembers(other,landed=false) {
   }
 }
 function expression(p) {
-  const t=G.time, kind=p.state;
+  const t=G.time, kind=p.state, L=p._lk||(p._lk=V3());
   if(kind==='cutfx'||kind==='drop'||kind==='bin'||kind==='tower'||kind==='towerDone')return null;
   if(!G.rescue && kind==='board' && p.isPart) {
     const q=p.watchHalf;
@@ -2353,8 +2416,8 @@ function expression(p) {
     if(R.kind==='sleep'||R.leaving)return null;
     if(R.watchUntil>t)return id===0?'startle':id===2?'weak':'watch';
     if(G.cut?.fx && id<2){
-      if(id===0){p.look=V3(0,0.2,0);return 'scared';}
-      p.look=V3(p.wp.x*1.6,-1,p.wp.z);return 'flinch';
+      if(id===0){p.look=L.set(0,0.2,0);return 'scared';}
+      p.look=L.set(p.wp.x*1.6,-1,p.wp.z);return 'flinch';
     }
     if(G.hold?.p && id===3){p.look=G.hold.p.m.root.position;return 'watch';}
     return null;
@@ -2362,13 +2425,13 @@ function expression(p) {
   if(kind==='held'){
     if(p.isPart)return null;
     const h=G.hold;
-    if(h?.overBoard){p.look=V3(p.wp.x,0,p.wp.z);return h.cand?'tentative':'anxious';}
+    if(h?.overBoard){p.look=L.set(p.wp.x,0,p.wp.z);return h.cand?'tentative':'anxious';}
     return 'startle';
   }
   if(p===G.selected && !p.isPart)return 'tentative';
   if(!['board','rack'].includes(kind))return null;
   if(p.doomed) {
-    if((t+p.seed)%5.8<1.7){p.look=V3(0,0.4,0);return 'beg';}
+    if((t+p.seed)%5.8<1.7){p.look=L.set(0,0.4,0);return 'beg';}
     return null;
   }
   if(p.tmpUntil>t&&['agony','pain','shock'].includes(p.tmpMood))return null;
@@ -2378,10 +2441,10 @@ function expression(p) {
     const dt=fx?.t||0;
     const avert=id===1||id===3;
     if(avert&&dt>0.85){
-      p.look=V3(p.wp.x*1.5,-1,p.wp.z+2);
+      p.look=L.set(p.wp.x*1.5,-1,p.wp.z+2);
       return id===1?'flinch':'weak';
     }
-    p.look=focus.m?.root.position||V3(0,1,0);
+    p.look=focus.m?.root.position||L.set(0,1,0);
     return fx?'scared':id===2?'shock':'anxious';
   }
   if(other?.m){
@@ -2389,7 +2452,7 @@ function expression(p) {
       p.look=other.m.root.position;
       return p.isPart?'watch':kind==='board'?'anxious':id===0?'beg':'startle';
     }
-    p.look=V3(p.wp.x,-2,p.wp.z+1.8);return 'weak';
+    p.look=L.set(p.wp.x,-2,p.wp.z+1.8);return 'weak';
   }
   if(t<p.lookBoardUntil&&p.sawPlace){
     p.look=p.sawPlace;return id===1?'watch':id===0?'anxious':'sad';
@@ -2399,10 +2462,10 @@ function expression(p) {
   const phase=(t*0.71+p.seed*3.1)%6.2;
   if(phase<1.47){
     const peer=G.rackOrder[(G.rackOrder.indexOf(p)+1)%G.rackOrder.length];
-    p.look=(peer?.m && !peer.discarded)?peer.m.root.position:V3(0,0,0);
+    p.look=(peer?.m && !peer.discarded)?peer.m.root.position:L.set(0,0,0);
     return ['watch','weak','anxious','startle'][id];
   }
-  if(phase<2.85&&id%2===0){p.look=V3(0,0.2,0);return 'watch';}
+  if(phase<2.85&&id%2===0){p.look=L.set(0,0.2,0);return 'watch';}
   return id===1?'faint':id===2?'weak':'gloom';
 }
 // A tear gathers at the lower eyelid and follows the downhill side as
@@ -2468,9 +2531,9 @@ function updateFace(p, dt) {
   if (p.look && m.pupils.length) {
     m.body.updateWorldMatrix(true, false);
     const tl = _v.copy(p.look); m.body.worldToLocal(tl);
-    const cl = V3().copy(camera.position); m.body.worldToLocal(cl);
-    const pg = m.pupils[0].g, e = V3().copy(pg.userData.base); if (pg.parent && pg.parent !== m.body) e.add(pg.parent.position); // (on the half it went with)
-    const a = tl.sub(e).normalize(), b = cl.sub(e).normalize();
+    _clV.copy(camera.position); m.body.worldToLocal(_clV);
+    const pg = m.pupils[0].g, e = _eP.copy(pg.userData.base); if (pg.parent && pg.parent !== m.body) e.add(pg.parent.position); // (on the half it went with)
+    const a = tl.sub(e).normalize(), b = _clV.sub(e).normalize();
     ox = (a.x - b.x) * 1.5; oz = (a.z - b.z) * 1.5; const L = Math.hypot(ox, oz); if (L > 1) { ox /= L; oz /= L; }
   }
   if (M.eyes === 'droop') oz = oz * 0.4 + 0.55;
@@ -2490,18 +2553,18 @@ function updateFace(p, dt) {
   updateFaceFx(p,mood,dt);tearTrail(p,M,dt);
 }
 const ARM = {
-  rest: s => V3(s * 0.95, 0.14, 0.38),
-  up: (s, t) => V3(s * 0.9, 0.55 + 0.55 * Math.sin(t * 16 + s * 1.3), 0.25),
-  cheer: (s, t) => V3(s * (0.55 + 0.25 * Math.sin(t * 11 + s * 2)), 1, -0.05),
-  half: (s, t) => V3(s * 0.8, 0.45 + 0.12 * Math.sin(t * 6 + s), 0.2),
-  pump: (s, t, ph) => V3(s * 0.8, 0.3, 0.5 * Math.sin(ph + (s > 0 ? Math.PI : 0)) + 0.1),
-  flail: (s, t) => V3(s * (0.6 + 0.4 * Math.sin(t * 19 + s)), 0.7 + 0.3 * Math.sin(t * 13), 0.3 * Math.cos(t * 17 + s)),
-  droop: s => V3(s * 0.7, -0.25, 0.7),
-  reach: (s, t) => V3(s * 0.35, 0.55, -1 + 0.15 * Math.sin(t * 9 + s)),
-  beg: (s, t) => V3(s * (0.42 + 0.22 * Math.sin(t * 9 + s * 1.7)), 1, 0.25 + 0.25 * Math.sin(t * 13 + s * 2.3)),
-  begSlow: (s, t) => V3(s * 0.6, 0.55 + 0.2 * Math.sin(t * 3.1 + s), 0.3),
-  clutch: (s, t) => V3(s * 0.3, -0.05 + 0.05 * Math.sin(t * 20 + s), 0.95),
-  scared: (s, t) => V3(s * 0.45, 0.85 + 0.05 * Math.sin(t * 30 + s), 0.55),
+  rest: (s, t, o) => o.set(s * 0.95, 0.14, 0.38),
+  up: (s, t, o) => o.set(s * 0.9, 0.55 + 0.55 * Math.sin(t * 16 + s * 1.3), 0.25),
+  cheer: (s, t, o) => o.set(s * (0.55 + 0.25 * Math.sin(t * 11 + s * 2)), 1, -0.05),
+  half: (s, t, o) => o.set(s * 0.8, 0.45 + 0.12 * Math.sin(t * 6 + s), 0.2),
+  pump: (s, t, ph, o) => o.set(s * 0.8, 0.3, 0.5 * Math.sin(ph + (s > 0 ? Math.PI : 0)) + 0.1),
+  flail: (s, t, o) => o.set(s * (0.6 + 0.4 * Math.sin(t * 19 + s)), 0.7 + 0.3 * Math.sin(t * 13), 0.3 * Math.cos(t * 17 + s)),
+  droop: (s, t, o) => o.set(s * 0.7, -0.25, 0.7),
+  reach: (s, t, o) => o.set(s * 0.35, 0.55, -1 + 0.15 * Math.sin(t * 9 + s)),
+  beg: (s, t, o) => o.set(s * (0.42 + 0.22 * Math.sin(t * 9 + s * 1.7)), 1, 0.25 + 0.25 * Math.sin(t * 13 + s * 2.3)),
+  begSlow: (s, t, o) => o.set(s * 0.6, 0.55 + 0.2 * Math.sin(t * 3.1 + s), 0.3),
+  clutch: (s, t, o) => o.set(s * 0.3, -0.05 + 0.05 * Math.sin(t * 20 + s), 0.95),
+  scared: (s, t, o) => o.set(s * 0.45, 0.85 + 0.05 * Math.sin(t * 30 + s), 0.55),
 };
 // The pads and the indentations share the same contact locations in the
 // undeformed slice. On separation each surviving hand follows its own lip.
@@ -2590,12 +2653,12 @@ function poseArms(p, mode, dt) {
       const F=G.cut.fx,t=F.t;
       (a.userData.unshifted ||= V3()).copy(a.position);
       const hold=smooth(t/0.26), press=a.userData.press||0;
-      d=gripLocal(p,a,p.grip[s>0?1:0]).sub(a.position);
+      d=gripLocal(p,a,p.grip[s>0?1:0],_armD).sub(a.position);
       const len=d.length();
       // Slide the shoulder forward with the skin rather than stretch a long
       // arm straight across the eyes. updateFace sets its rest pose each frame.
       if(len>0.8){
-        const shift=d.clone().multiplyScalar(hold*Math.min(0.39,len-0.8)/len);
+        const shift=_armS.copy(d).multiplyScalar(hold*Math.min(0.39,len-0.8)/len);
         shift.y*=0.35; a.position.add(shift);d.sub(shift);
       }
       const reach=lerp(0.57,Math.max(0.055,d.length()),hold);
@@ -2609,9 +2672,9 @@ function poseArms(p, mode, dt) {
     }
     limb.scale.y=lerp(Math.min(0.83,limb.scale.y),0.55,k);hand.position.y=lerp(Math.min(hand.position.y,0.85),0.57,k);
     hand.scale.lerp(_v.setScalar(0.15),k);
-    if(mode==='brace') { d=V3(s*0.78,s<0?-0.77:-0.2,0.4); }
-    else if (mode === 'pump') d = ARM.pump(s, t, p.phase || 0);
-    else if (ARM[mode]) d = ARM[mode](s, t + (p.seed || 0)); else d = ARM.rest(s);
+    if(mode==='brace') { _armD.set(s*0.78,s<0?-0.77:-0.2,0.4); d=_armD; }
+    else if (mode === 'pump') d = ARM.pump(s, t, p.phase || 0, _armD);
+    else if (ARM[mode]) d = ARM[mode](s, t + (p.seed || 0), _armD); else d = ARM.rest(s, t, _armD);
     const tr = p.trNow || 0; if (tr > 0.02) { d.x += (Math.random() - 0.5) * 0.9 * tr; d.y += (Math.random() - 0.5) * 0.9 * tr; d.z += (Math.random() - 0.5) * 0.7 * tr; }
     if (mode !== 'grip') keepOffCut(p, a, d);
     _q.setFromUnitVectors(UP, d.normalize()); a.quaternion.slerp(_q, clamp(dt * (16 + 34 * tr)));
@@ -2631,7 +2694,7 @@ function poseLegs(p, mode, dt) {
     else if (mode === 'limp') { lift = -0.1; }
     else if (mode === 'shuffle') { swing = Math.sin(t * 6 + u.phase) * 0.1; }
     const tr = p.trNow || 0; if (tr > 0.02) { swing += (Math.random() - 0.5) * 0.8 * tr; lift += (Math.random() - 0.5) * 0.6 * tr; }
-    const dir = V3(u.sx * (0.5 + splay), -0.62 + lift * 0.9, (u.front ? 0.62 : -0.62));
+    const dir = _legD.set(u.sx * (0.5 + splay), -0.62 + lift * 0.9, (u.front ? 0.62 : -0.62));
     _e.set(0, swing * u.sx * (u.front ? 1 : -1), 0); dir.applyEuler(_e);
     _q.setFromUnitVectors(UP, dir.normalize()); L.quaternion.slerp(_q, clamp(dt * (20 + 30 * tr)));
     L.scale.setScalar(Math.max(0.001, p.legVis)); L.visible = p.legVis > 0.02;
@@ -2796,18 +2859,18 @@ function supportRunner(p, flip) {
     const joint = i < m.legs.length ? m.legs[i] : m.arms[i-m.legs.length];
     if (!joint.visible) continue;
     joint.updateMatrix();
-    const q = joint.matrix.elements, limb = joint.children[0], end = joint.children[1];
+    const q = joint.matrix.elements;
     const y = a*q[12] + b*q[13] + c*q[14];
     const u = a*q[0]+b*q[1]+c*q[2], v = a*q[4]+b*q[5]+c*q[6], w = a*q[8]+b*q[9]+c*q[10];
-    ymin = Math.min(ymin, y + Math.min(0,v*limb.scale.y) - Math.hypot(u*limb.scale.x,w*limb.scale.z),
-      y + v*end.position.y - Math.hypot(u*end.scale.x,v*end.scale.y,w*end.scale.z));
+    if (i < m.legs.length) ymin = Math.min(ymin, y + Math.min(0, v * 0.3) - Math.hypot(u * 0.095, w * 0.095), y + v * 0.3 - Math.hypot(u * 0.135, v * 0.085, w * 0.17));
+    else { const limb = joint.children[0], end = joint.children[1]; ymin = Math.min(ymin, y + Math.min(0,v*limb.scale.y) - Math.hypot(u*limb.scale.x,w*limb.scale.z), y + v*end.position.y - Math.hypot(u*end.scale.x,v*end.scale.y,w*end.scale.z)); }
   }
   const clearance = 0.003 - ymin;
   // A tumble already has its own arc. Keep the running bounce and startle hop.
   body.position.y = Math.max(clearance, body.position.y + (flip ? 0 : Math.max(0,clearance)));
 }
 function animatePiece(p, dt) {
-  const m = p.m; if (!m) return; const t = G.time; const body = m.body;
+  const m = p.m; if (!m) return; const t = G.time; const body = m.body, L = p._lk || (p._lk = V3());
   let lift = 0, surf = 0, by = 0, rx = 0, rz = 0, sy = 1, sxz = 1, armMode = 'rest', legMode = 'idle';
   const hurt = p.isPart && p.hasFace, chunk = p.isPart && !p.hasFace;
   switch (p.state) {
@@ -2831,7 +2894,7 @@ function animatePiece(p, dt) {
         rx = -lean * dz / dl; rz = lean * dx / dl + Math.sin(t * 36 + p.seed) * 0.025;
         by = k < 0.22 ? Math.sin(k / 0.22 * Math.PI) * 0.3 : 0; sy = 0.9 + Math.sin(t * 31 + p.seed) * 0.02; sxz = 1.04;
         p.heading = lerpAngle(p.heading, 0, clamp(dt * 7));
-        armMode = 'scared'; legMode = 'tap'; p.look = bp.clone().setY(BIN.H * BIN.scale * 0.85);
+        armMode = 'scared'; legMode = 'tap'; p.look = L.copy(bp).setY(BIN.H * BIN.scale * 0.85);
         if (k > 0.3 && curMood(p) === 'shock') setMood(p, 'scared');
         if (F.t >= F.dur) { setMood(p, 'pant'); SND.pant && SND.pant(p); }
         break;
@@ -2851,19 +2914,19 @@ function animatePiece(p, dt) {
         const R = G.rescue, left = p.doomed || (R.phase !== 'play' && R.phase !== 'reset');
         if (left && p !== G.selected) { // no room for it: it sags and watches
           sy = 0.86 + Math.sin(t * 1.4 + p.seed) * 0.014; sxz = 1.05; rx = 0.06; armMode = hurt ? 'clutch' : 'droop'; legMode = 'limp';
-          p.look = R.lookAt || V3(p.wp.x, -2, p.wp.z + 2.5);
+          p.look = R.lookAt || L.set(p.wp.x, -2, p.wp.z + 2.5);
           if (p.doomSobAt && t >= p.doomSobAt) { p.doomSobAt = t + rand(6, 11); SND.sob && SND.sob(p, 0.35); }
           break;
         }
         if (p === G.selected) { by = 0.1 + Math.sin(t * 3 + p.seed) * 0.02; armMode = hurt ? 'clutch' : 'rest'; legMode = 'limp'; p.look = camera.position; break; }
         sy = 1 + Math.sin(t * 1.5 + p.seed) * 0.02; rx = 0.03; armMode = hurt ? 'clutch' : 'hide'; legMode = 'idle';
-        p.look = G.hold && G.hold.moved && G.hold.p !== p && G.hold.p.m ? G.hold.p.m.root.position : p.lookBoardUntil > t ? V3(0, 0.3, 0) : V3(p.wp.x + Math.sin(p.seed * 7) * 0.6, -1.2, p.wp.z + 1.4);
+        p.look = G.hold && G.hold.moved && G.hold.p !== p && G.hold.p.m ? G.hold.p.m.root.position : p.lookBoardUntil > t ? L.set(0, 0.3, 0) : L.set(p.wp.x + Math.sin(p.seed * 7) * 0.6, -1.2, p.wp.z + 1.4);
         break;
       }
       if (p.doomed && G.mode === 'play' && p !== G.selected) { // knows it is not going anywhere: sagging, arms hanging, staring at the bin
         sy = 0.84 + Math.sin(t * 1.3 + p.seed) * 0.012; sxz = 1.06; rx = 0.07; armMode = 'droop'; legMode = 'limp';
         if (p.doomSobAt && t >= p.doomSobAt) { p.doomSobAt = t + rand(5, 9); SND.sob && SND.sob(p, 0.45); }
-        p.look = (t + p.seed * 3) % 7 < 3.2 ? BIN.root.position.clone().setY(BIN.H * BIN.scale) : V3(p.wp.x, -2, p.wp.z + 2.5);
+        p.look = (t + p.seed * 3) % 7 < 3.2 ? L.copy(BIN.root.position).setY(BIN.H * BIN.scale) : L.set(p.wp.x, -2, p.wp.z + 2.5);
         break;
       }
       if (G.mode === 'dispose' || G.mode === 'beat' || G.mode === 'cleared') {
@@ -2884,7 +2947,7 @@ function animatePiece(p, dt) {
         if (p === G.selected) { by += 0.12 + Math.sin(t * 6) * 0.04; armMode = 'up'; }
       }
       if (hurt && p === G.selected) { by += 0.1; }
-      p.look = rackLook(p);
+      p.look = rackLook(p, L);
       break;
     }
     case 'held': {
@@ -2892,10 +2955,10 @@ function animatePiece(p, dt) {
       rz = clamp(-(p.vel ? p.vel.x : 0) * 0.04, -0.3, 0.3) + (G.mode === 'dispose' ? Math.sin(t * 31) * 0.035 : 0);
       rx = clamp((p.vel ? p.vel.z : 0) * 0.03, -0.25, 0.25);
       if (chunk) { const sp = twitch(p, dt); rx += sp * 0.2; }
-      else if (G.mode === 'dispose') { armMode = 'reach'; legMode = 'kick'; p.look = (binNear(p) ? BIN.root.position.clone() : camera.position); }
-      else if (hurt) { armMode = 'clutch'; legMode = 'kickSlow'; p.look = V3(0, 0, 0); }
-      else if (G.rescue) { armMode = 'droop'; legMode = 'limp'; p.look = V3(0, 0, 0); }
-      else { armMode = 'cheer'; legMode = 'kick'; p.look = V3(0, 0, 0); }
+      else if (G.mode === 'dispose') { armMode = 'reach'; legMode = 'kick'; p.look = (binNear(p) ? L.copy(BIN.root.position) : camera.position); }
+      else if (hurt) { armMode = 'clutch'; legMode = 'kickSlow'; p.look = L.set(0, 0, 0); }
+      else if (G.rescue) { armMode = 'droop'; legMode = 'limp'; p.look = L.set(0, 0, 0); }
+      else { armMode = 'cheer'; legMode = 'kick'; p.look = L.set(0, 0, 0); }
       break;
     }
     case 'tween': { const tw = p.tw; lift = tw.lift || 0; armMode = tw.arms || 'rest'; legMode = 'kick'; if (tw.toBoard) { armMode = G.rescue ? (hurt ? 'clutch' : 'rest') : hurt ? 'half' : 'cheer'; } if (chunk) { armMode = 'rest'; } break; }
@@ -3032,13 +3095,14 @@ function updateDoom() {
     } else if (!doomed && p.doomed) { p.doomed = false; p.doomSobAt = 0; setMood(p, baseRackMood(p)); }
   }
 }
-function rackLook(p) {
-  if (G.mode === 'beat' && G.modeT < 1.3) return V3(0, 0.3, 0);
-  if (G.mode === 'dispose' || (G.mode === 'beat')) { if (G.hold && G.hold.p !== p && G.hold.moved) return G.hold.p.m.root.position; if (G.dropping) return BIN.root.position.clone().add(V3(0, BIN.H * BIN.scale, 0)); return V3(p.wp.x, -2, p.wp.z + 2.5); }
+function rackLook(p, out) {
+  out = out || V3();
+  if (G.mode === 'beat' && G.modeT < 1.3) return out.set(0, 0.3, 0);
+  if (G.mode === 'dispose' || (G.mode === 'beat')) { if (G.hold && G.hold.p !== p && G.hold.moved) return G.hold.p.m.root.position; if (G.dropping) { out.copy(BIN.root.position); out.y += BIN.H * BIN.scale; return out; } return out.set(p.wp.x, -2, p.wp.z + 2.5); }
   if (G.cut && G.cut.p && G.cut.p !== p && G.cut.p.m) return G.cut.p.m.root.position;
-  if (G.cut && G.cut.fx && G.cut.fx.parts) return V3(0, 1, 0);
+  if (G.cut && G.cut.fx && G.cut.fx.parts) return out.set(0, 1, 0);
   if (G.hold && G.hold.moved && G.hold.p !== p) return G.hold.p.m.root.position;
-  if (G.mode === 'play' && p.lookBoardUntil > G.time) return V3(0, 0.3, 0);
+  if (G.mode === 'play' && p.lookBoardUntil > G.time) return out.set(0, 0.3, 0);
   return camera.position;
 }
 function refreshRackMoods() { for (const p of G.pieces) if (p.state === 'rack' && (G.mode === 'play')) setMood(p, baseRackMood(p)); }
@@ -5891,15 +5955,15 @@ function rawEdgeByFace(src, axis, at) {
   return u => 1 - 0.75 * smooth(clamp((h + 0.16 - Math.abs(u - c)) / 0.16));
 }
 // a pupil on a torn face goes under the raw edge along the cut too, like the rest of the face
-function underRawEdge(pu) { pu.d.renderOrder = -2; for (const c of pu.d.children) c.renderOrder = -1; }
+function underRawEdge(pu) { pu.d.renderOrder = -2; }
 // pupils of a piece that came off a block mid-split: they ride on the skin under them until the flesh has settled
 function tornRide(q, S, h) {
   if (!q.m || !h.rest) return;
   for (const o of [...q.m.pupils.map(pu => pu.g), ...q.m.arms]) { const b = o.userData.base; o.userData.ride = rideOn(S, h, b.x, b.z); }
 }
 // a point held in the block's frame (where a hand grips the wound), in the frame of the half an arm is on
-function gripLocal(p, a, g) {
-  const v = g.clone(), m = p.m; if (!a.parent || a.parent === m.body) return v;
+function gripLocal(p, a, g, out) {
+  const v = (out || V3()).copy(g), m = p.m; if (!a.parent || a.parent === m.body) return v;
   m.body.updateWorldMatrix(true, false); a.parent.updateWorldMatrix(true, false); return a.parent.worldToLocal(m.body.localToWorld(v));
 }
 // how far the skin under a pupil has been pushed about by the cut
@@ -6104,10 +6168,12 @@ function binGoreStart(F, S) {
 }
 // ---- hanging bits: a short chain that swings under its own weight from a point on the cut face ----
 const DANG = []; window.__dang = DANG; // (test hook)
+const TUBE_SIN = [], TUBE_COS = [], TUBE_NF = [];
+for (let m = 0; m < TUBE_RAD; m++) { const ang = m / TUBE_RAD * TAU, sn = Math.sin(ang), cs = Math.cos(ang); TUBE_SIN.push(sn); TUBE_COS.push(cs); TUBE_NF.push(1 / Math.sqrt(sn * sn + 0.45 * 0.45 * cs * cs)); }
 function addDangle(F, S, h, u, y, kind, r) {
   const mats = goreMatsOf(F.p.color), L = { nerve: 0.17 + r() * 0.12, artery: 0.1 + r() * 0.08, vein: 0.12 + r() * 0.1, strip: 0.08 + r() * 0.08 }[kind];
   const rad = { nerve: 0.007, artery: 0.015, vein: 0.013, strip: 0.02 }[kind], mat = kind === 'nerve' ? mats.nerve : kind === 'artery' ? mats.artery : kind === 'vein' ? mats.vein : (r() < 0.6 ? mats.meat : mats.fascia);
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((TUBE_SEG + 1) * TUBE_RAD * 3), 3)); geo.setIndex(TUBE_IDX);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((TUBE_SEG + 1) * TUBE_RAD * 3), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((TUBE_SEG + 1) * TUBE_RAD * 3), 3)); geo.setIndex(TUBE_IDX);
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
   DANG.push({ p0: F.p, F, S, h, u, y, kind, L, rad, flat: kind === 'strip' ? 0.45 : 1, mesh, geo, pts: null, prev: null, on: 0, drip: kind === 'artery' || kind === 'vein' ? rand(0.3, 1.5) : 0, ci: F.p.color, local: null, sway: r() * TAU });
 }
@@ -6148,14 +6214,18 @@ function updateDangles(dt) {
       }
     }
     // the tube along it, a little swollen at the cut end, thin at the loose end
-    const arr = d.geo.attributes.position.array;
+    const arr = d.geo.attributes.position.array, nar = d.geo.attributes.normal.array, flat = d.flat, nf = flat === 1 ? null : TUBE_NF;
     for (let k = 0; k <= TUBE_SEG; k++) {
       const P = d.pts[k], Q = d.pts[Math.min(TUBE_SEG, k + 1)], R0 = d.pts[Math.max(0, k - 1)]; _dT.copy(Q).sub(R0).normalize();
       _dB.set(0, 1, 0).addScaledVector(_dT, -_dT.y); if (_dB.lengthSq() < 0.01) _dB.set(1, 0, 0); _dB.normalize(); _dP.copy(_dT).cross(_dB);
       const t = k / TUBE_SEG, rr = d.rad * sc * d.on * (1.15 - 0.55 * t) * (d.kind === 'artery' || d.kind === 'vein' ? 1 : 0.85 + 0.25 * Math.sin(t * 11 + d.sway));
-      for (let m = 0; m < TUBE_RAD; m++) { const ang = m / TUBE_RAD * TAU, ca = Math.cos(ang) * rr, sa = Math.sin(ang) * rr * d.flat, o = (k * TUBE_RAD + m) * 3; arr[o] = P.x + _dB.x * sa + _dP.x * ca; arr[o + 1] = P.y + _dB.y * sa + _dP.y * ca; arr[o + 2] = P.z + _dB.z * sa + _dP.z * ca; }
+      for (let m = 0; m < TUBE_RAD; m++) {
+        const sn = TUBE_SIN[m], cs = TUBE_COS[m], o = (k * TUBE_RAD + m) * 3, sa = sn * rr * flat, ca = cs * rr, nk = nf ? nf[m] : 1;
+        arr[o] = P.x + _dB.x * sa + _dP.x * ca; arr[o + 1] = P.y + _dB.y * sa + _dP.y * ca; arr[o + 2] = P.z + _dB.z * sa + _dP.z * ca;
+        nar[o] = (_dB.x * sn + _dP.x * flat * cs) * nk; nar[o + 1] = (_dB.y * sn + _dP.y * flat * cs) * nk; nar[o + 2] = (_dB.z * sn + _dP.z * flat * cs) * nk;
+      }
     }
-    d.geo.attributes.position.needsUpdate = true; d.geo.computeVertexNormals(); d.geo.computeBoundingSphere();
+    d.geo.attributes.position.needsUpdate = true; d.geo.attributes.normal.needsUpdate = true;
     if (d.drip > 0 && owner.state !== 'board') { d.drip -= dt; if (d.drip <= 0) { d.drip = rand(0.6, 2.2); juiceDrop(d.pts[TUBE_SEG].clone(), d.ci, V3(rand(-0.1, 0.1), -0.2, rand(-0.1, 0.1)), rand(0.035, 0.055)); } } // a vein still drips from its open end
   }
 }
@@ -7542,7 +7612,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; if (m.map) m.map.needsUpdate = true; }); });
   for (const m of faceCache.values()) { m.needsUpdate = true; if (m.map) m.map.needsUpdate = true; }
   for (const m of fleshCache.values()) { m.needsUpdate = true; if (m.map) m.map.needsUpdate = true; if (m.bumpMap) m.bumpMap.needsUpdate = true; if (m.envMap) m.envMap = ENV; }
-  resize(); SND.resume();
+  resRatio = 0; resize(); SND.resume();
 });
 
 /* ---------- 23. boot + loop ---------- */
@@ -7564,7 +7634,7 @@ async function loadBinStage() {
     disposeGroup, disposeModel, drawSmears, dropPuddle, dustBurst, easeIn, easeOut, endDrag, exitCutMode, faceHas, faceMat, faceMid,
     faceRect, faceWorld, fitCamera, fits, floor, floorTex, freezeTowerPiece, hash32, hemi, hideGuide, keepPixels, lerp, lerpAngle,
     live, makeCanvas, newPiece, normCells, particles, partsFor, pieceTopTexture, placeShadow, poseArms, poseLegs, rand,
-    randomPoly, readRecord, recFaceOpts, renderer, resumeGame, rngFrom, roundRectPath, say, scene, screenOf, setCam, setMood,
+    releaseParticle, randomPoly, readRecord, recFaceOpts, renderer, resumeGame, rngFrom, roundRectPath, say, scene, screenOf, setCam, setEyesDull, setMood,
     sky, slabGeometry, sliceBlock, smooth, smoother, spawn, sun, tornFaces, tornRim, updateBin, updateCount, updateDrips, updateFace,
     speckle, clearSceneParticles, updateParticles, updatePuddles, updateTween
   });
@@ -7624,9 +7694,11 @@ function tick(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  let dt = (now - last) / 1000; last = now; if (!(dt > 0)) dt = 0; if (dt > 0.05) dt = 0.05;
-  if (lost || MANUAL) return;
-  if (!G.paused) tick(dt);
+  const raw = (now - last) / 1000; last = now;
+  let dt = raw; if (!(dt > 0)) dt = 0; if (dt > 0.05) dt = 0.05;
+  if (lost || MANUAL || G.paused) return;
+  adaptRes(raw);
+  tick(dt);
   renderer.render(scene, camera);
 }
 boot(await openClearRecord());
