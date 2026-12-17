@@ -1926,6 +1926,85 @@ function updateCam(dt) {
     applyCam();
   }
 }
+/* ---------- 8b. culling ----------
+   Logical .visible flags belong to gameplay (showOutside, phase switches, lane hiding,
+   and so on). Render culling never edits those flags permanently: it hides only for the
+   duration of renderer.render() and restores them in a finally block. */
+const CULL = (() => {
+  const frustum = new THREE.Frustum(), proj = new THREE.Matrix4(), sphere = new THREE.Sphere(), center = new THREE.Vector3();
+  const roots = [], providers = [], hidden = [];
+  let ready = false;
+  const api = {
+    enabled: true,
+    get ready() { return ready; },
+    refresh() {
+      camera.updateMatrixWorld();
+      proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(proj);
+      ready = true;
+    },
+    inView(x, y, z, r) {
+      if (!ready) return true;
+      sphere.center.set(x, y, z); sphere.radius = r;
+      return frustum.intersectsSphere(sphere);
+    },
+    objectVisible(obj) {
+      if (!obj || !obj.visible) return false;
+      for (let p = obj.parent; p; p = p.parent) if (!p.visible) return false;
+      return true;
+    },
+    hide(obj) {
+      if (!obj || !obj.visible) return;
+      for (let p = obj.parent; p; p = p.parent) if (!p.visible) return;
+      obj.visible = false; hidden.push(obj);
+    },
+    test(obj, lx, ly, lz, lr) {
+      if (!obj || !obj.visible || !api.enabled) return true;
+      if (!api.objectVisible(obj)) return true; // an ancestor is logically hidden; already skipped
+      obj.updateWorldMatrix(true, false);
+      center.set(lx, ly, lz).applyMatrix4(obj.matrixWorld);
+      const s = obj.matrixWorld.getMaxScaleOnAxis();
+      if (!api.inView(center.x, center.y, center.z, lr * (s || 1))) {
+        obj.visible = false; hidden.push(obj); return false;
+      }
+      return true;
+    },
+    objectInView(obj, lx, ly, lz, lr) {
+      if (!obj) return false;
+      if (!api.enabled) return true; // culling off: treat everything as live/visible
+      if (!api.objectVisible(obj)) return false;
+      if (!ready) return true;
+      obj.updateWorldMatrix(true, false);
+      center.set(lx, ly, lz).applyMatrix4(obj.matrixWorld);
+      const s = obj.matrixWorld.getMaxScaleOnAxis();
+      return api.inView(center.x, center.y, center.z, lr * (s || 1));
+    },
+    addRoot(obj, bounds) { roots.push({ obj, bounds }); return obj; },
+    addProvider(fn) { providers.push(fn); return fn; },
+    run() {
+      if (!api.enabled) return;
+      for (const t of roots) {
+        const o = t.obj; if (!o || !o.visible) continue;
+        let blocked = false; for (let p = o.parent; p; p = p.parent) if (!p.visible) { blocked = true; break; }
+        if (blocked) continue;
+        o.updateWorldMatrix(true, false);
+        const b = t.bounds(o);
+        center.set(b[0], b[1], b[2]).applyMatrix4(o.matrixWorld);
+        const s = o.matrixWorld.getMaxScaleOnAxis();
+        if (!api.inView(center.x, center.y, center.z, b[3] * (s || 1))) { o.visible = false; hidden.push(o); }
+      }
+      for (const fn of providers) fn(api.test, api);
+    },
+    restore() { for (let i = hidden.length - 1; i >= 0; i--) hidden[i].visible = true; hidden.length = 0; },
+    get hiddenCount() { return hidden.length; }
+  };
+  return api;
+})();
+function renderScene() {
+  CULL.refresh();
+  try { CULL.run(); renderer.render(scene, camera); }
+  finally { CULL.restore(); }
+}
 let resScale = 1, resRatio = 0, resAcc = 0, resN = 0, resSlow = 0, resFast = 0, resCool = 0, resBase = 0, resNoGain = false;
 function syncPixelRatio() {
   const r = Math.max(0.5, Math.min(window.devicePixelRatio || 1, 2) * resScale);
@@ -1980,7 +2059,7 @@ function resize() {
   }
   applyCam();
   // a resized canvas is blank until it is drawn again: draw now, or the frame shows black
-  try { if (!renderer.getContext().isContextLost()) renderer.render(scene, camera); } catch (e) { }
+  try { if (!renderer.getContext().isContextLost()) renderScene(); } catch (e) { }
 }
 
 /* ---------- 9. particles, drips, puddles ---------- */
@@ -7621,7 +7700,7 @@ const BIN_UNLOCK_LEVEL = 20;
 async function loadBinStage() {
   await new Promise((resolve,reject) => {
     const script = document.createElement('script');
-    script.src = 'bin.js?v=19';
+    script.src = 'bin.js?v=20';
     script.onload = resolve; script.onerror = reject;
     document.head.appendChild(script);
   });
@@ -7636,7 +7715,7 @@ async function loadBinStage() {
     live, makeCanvas, newPiece, normCells, particles, partsFor, pieceTopTexture, placeShadow, poseArms, poseLegs, rand,
     releaseParticle, randomPoly, readRecord, recFaceOpts, renderer, resumeGame, rngFrom, roundRectPath, say, scene, screenOf, setCam, setEyesDull, setMood,
     sky, slabGeometry, sliceBlock, smooth, smoother, spawn, sun, tornFaces, tornRim, updateBin, updateCount, updateDrips, updateFace,
-    speckle, clearSceneParticles, updateParticles, updatePuddles, updateTween
+    speckle, clearSceneParticles, updateParticles, updatePuddles, updateTween, CULL
   });
 }
 $('#startBtn').disabled = true;
@@ -7685,8 +7764,24 @@ function boot(checkpoint) {
   gameText.bind($('#startBtn'), L > 1 ? 'continueLevel' : 'start', { level: L });
   G.mode = 'title'; say(''); replayButtons();
 }
+// Major scene roots: tested as world-space spheres with coherent bounds, so rotating
+// or reparented groups (the mould during rise, the lid on the bin) stay correct.
+CULL.addRoot(BOARD.group, () => [0, 0.8, 0, BOARD.S * 0.78 + 1.4]);
+CULL.addRoot(STAIN.group, () => [0, 0.8, 0, BOARD.S * 0.78 + 1.2]);
+CULL.addRoot(TOWER.root, () => [0, TOWER.height * 0.5, 0, TOWER.height * 0.5 + INSET * 0.9 + 3.2]);
+CULL.addRoot(BIN.root, () => [0, BIN.H * 0.5, 0, BIN.H * 0.6 + 2.0]);
+// Dynamic pieces: body roots and their floor shadows are separate scene children.
+CULL.addProvider((test, cull) => {
+  for (const p of G.pieces) {
+    const m = p && p.m; if (!m || !m.root.visible) continue;
+    const rad = Math.hypot(p.w, p.h) * 0.5 + 1.0;
+    if (!test(m.root, 0, 0.18, 0, rad)) { if (m.shadow && m.shadow.visible) cull.hide(m.shadow); continue; }
+    if (m.shadow && m.shadow.visible) test(m.shadow, 0, 0, 0, rad + 0.35);
+  }
+});
 let last = performance.now(), MANUAL = false;
 function tick(dt) {
+  CULL.refresh();
   if (G.mode !== 'title') updateGame(dt); else { G.time += dt; updateBin(dt); updateParticles(dt); }
   if (binStage) updateKiln(dt);
   updateCam(dt);
@@ -7699,7 +7794,7 @@ function frame(now) {
   if (lost || MANUAL || G.paused) return;
   adaptRes(raw);
   tick(dt);
-  renderer.render(scene, camera);
+  renderScene();
 }
 boot(await openClearRecord());
 $('#startBtn').disabled = false;
@@ -7707,8 +7802,8 @@ requestAnimationFrame(frame);
 // test hooks (harmless in production)
 window.__bp = { get rescue() { return binStage; }, meatTex: ci => meatTextures(ci), partsFor, sliceBlock, seamRuns, meatCount: () => meatCache.size, G, BINS, TOWER, STAIN, SMEAR, addStain, saveStains, drawSmears, addSmear, juiceBurst, BOARD, nextLevel, updateLift, BOARD_cs: () => BOARD.cs, setupLevel, startIntro, isFull, fits, gridWorld, putDown, startDrop, nextLevel, screenOf, BIN, camera, levelSpec, buildPuzzle, SND, resize, computeLayout, findHint, enterCutMode, chooseCutTarget, startCutFx, seamFromStroke, planeHit, cutPlaneY, saveBin, binLevelStart, towerCam, setCam, setMood, drawFace,
   manual(v) { MANUAL = v; last = performance.now(); },
-  advance(sec, fps = 60) { const n = Math.max(1, Math.round(sec * fps)); for (let i = 0; i < n; i++) if (!G.paused) tick(1 / fps); renderer.render(scene, camera); },
-  render() { renderer.render(scene, camera); } };
+  advance(sec, fps = 60) { const n = Math.max(1, Math.round(sec * fps)); for (let i = 0; i < n; i++) if (!G.paused) tick(1 / fps); renderScene(); },
+  render() { renderScene(); } };
 
 })();
 </script>
