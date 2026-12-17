@@ -4205,6 +4205,13 @@ function updateBin(dt) {
   BIN.body.rotation.x = BIN.wobble; BIN.body.rotation.z = BIN.wobble * 0.6 * Math.sin(BIN.wobAxis);
   BIN.body.scale.set(1 + BIN.wobble * 0.3, 1 - Math.abs(BIN.wobble) * 0.6, 1 + BIN.wobble * 0.3);
   const visible = BIN.open > 0.02 || !!G.dropping;
+  // The bin never keeps leftovers: if it is open and any blocks or muck
+  // history are still stashed, drop them before the pile is drawn. A block
+  // in flight is not in the pile yet; storeBinPiece clears anything old
+  // when it lands.
+  if (visible &&
+      (BINS.items.length || BINS.merged || BINS.sludgeDates?.length ||
+       (BIN.pile.children && BIN.pile.children.length))) clearBinPieces();
   BIN.pile.visible = visible;
   if (visible) { for (const it of BINS.items) animateBinItem(it, dt); if (G.mode === 'dispose' || G.mode === 'cleared') { BINS.whimperT -= dt; if (BINS.whimperT <= 0) { BINS.whimperT = rand(1.2, 2.6); const al = BINS.items.filter(it => it.p.hasFace && binAge(it) <= 2); if (al.length) SND.whimper && SND.whimper(al[(Math.random() * al.length) | 0].p, 0.7); } } }
   updateFlies(dt, visible);
@@ -4260,6 +4267,28 @@ function mergeOldestBinPiece() {
   setSludge(Math.min(BIN.floorY + 0.5, BIN.floorY + 0.06 + BINS.merged * 0.01));
   binRestack();
 }
+function clearBinPieces() {
+  // The trashcan never keeps leftovers: drop every block it is holding and
+  // forget the compaction/muck history so a reopen cannot show old pieces.
+  for (const it of BINS.items) if (it && it.p) disposeModel(it.p);
+  if (Array.isArray(G.pieces)) {
+    for (const p of G.pieces) {
+      if (p && p.m && p.m.root && p.m.root.parent === BIN.pile) disposeModel(p);
+    }
+  }
+  // The bin must be empty: drop any root that is not tracked by a live record.
+  if (BIN.pile && Array.isArray(BIN.pile.children)) {
+    for (const child of [...BIN.pile.children]) {
+      if (typeof BIN.pile.remove === 'function') BIN.pile.remove(child);
+      else BIN.pile.children = BIN.pile.children.filter(c => c !== child);
+    }
+  }
+  BINS.items.length = 0;
+  BINS.merged = 0;
+  if (BINS.sludgeDates) BINS.sludgeDates.length = 0;
+  setSludge(BIN.floorY);
+  binRestack();
+}
 function binLanding(p, k, pose, pts = pieceSamples(p, k, pose.q)) {
   let y = restOn(pts, pose.x, pose.z), guard = 0;
   while (y + maxY(pts) > BIN.H - 0.3 && BINS.items.length && guard++ < 40) {
@@ -4287,7 +4316,7 @@ function startDrop(p) {
   if (G.pieces.every(q => q === p || q.pos || q.discarded || q.state === 'gone')) {
     // The throw cannot be cancelled. Commit during the flight so landing never waits on the clear card.
     const drop = p.drop, picture = finishedLayer(), bin = binSnapshot();
-    bin.items.push(binRecord({ p, k, pose, ld: G.clock })); bin.clearClock = G.clock;
+    bin.clearClock = G.clock;
     drop.picture = picture;
     drop.checkpoint = { clock: G.clock, frontier: Math.max(G.frontier, G.level + 1), tower: towerRecord(picture), bin };
     drop.saving = persistClear(drop.checkpoint).then(saved => { picture.saved = saved; drop.saving = null; });
@@ -4309,12 +4338,18 @@ function updateDrop(p, dt) {
   }
 }
 function storeBinPiece(p, D) {
-  const root = p.m.root; p.m.shadow.visible = false;
-  BIN.pile.add(root); root.position.set(D.pose.x, D.y, D.pose.z); root.quaternion.copy(D.pose.q); root.scale.setScalar(D.k);
-  hmStamp(D.pts, D.pose.x, D.y, D.pose.z);
+  // Never layer new blocks onto old leftovers: clear them first, then swallow
+  // this block without storing it at all.
+  if (BINS.items.length || BINS.merged || BINS.sludgeDates?.length ||
+      (BIN.pile.children && BIN.pile.children.length)) clearBinPieces();
   p.state = 'bin'; p.discarded = true; p.drop = null; p.pos = null;
-  const it = { p, ld: G.clock, k: D.k, pose: D.pose, y: D.y };
-  BINS.items.push(it); binLook(it);
+  // The block is swallowed: remove its model and keep no record, so the
+  // trashcan never renders it again when it is opened.
+  if (p.m) {
+    p.m.shadow.visible = false;
+    if (p.m.root && p.m.root.parent && typeof p.m.root.parent.remove === 'function') p.m.root.parent.remove(p.m.root);
+    disposeModel(p);
+  }
 }
 function landInBin(p) {
   const drop = p.drop;
@@ -4396,10 +4431,9 @@ function binRecord(it) {
 }
 let clearClock = 0;
 function binSnapshot() {
-  const items = BINS.items.map(binRecord);
-  // Restart is committed on confirmation, even if the tab closes before the last block lands.
-  if (G.restartSweep) for (const entry of G.restartSweep.entries) if (!entry.p.discarded) items.push(binRecord(entry));
-  return { v: 1, merged: BINS.merged, sludgeDates: BINS.sludgeDates, items, clearClock };
+  // Nothing is stored in the trashcan: never persist block records, not even
+  // the in-flight restart sweep, so a reload cannot bring leftovers back.
+  return { v: 1, merged: 0, sludgeDates: [], items: [], clearClock };
 }
 function saveBin() {
   try { localStorage.setItem('bp.bin', JSON.stringify(binSnapshot())); } catch (e) { }
@@ -4418,22 +4452,12 @@ function binPieceFrom(r) {
   return p;
 }
 function loadBin(data) {
-  if (!data || data.v !== 1 || !Array.isArray(data.items)) return;
-  BINS.merged = data.merged || 0;
-  const tracked = Math.min(BINS.merged, MAX_FLY_SOURCES);
-  BINS.sludgeDates = (Array.isArray(data.sludgeDates) ? data.sludgeDates : []).filter(Number.isSafeInteger).slice(0, tracked);
-  if (BINS.sludgeDates.length < tracked) {
-    // Older saves kept only the count. Compacted pieces are at least as old as the oldest survivor.
-    const oldestSurvivor = data.items.reduce((ld, item) => Number.isSafeInteger(item?.ld) ? Math.min(ld, item.ld) : ld, G.clock);
-    while (BINS.sludgeDates.length < tracked) BINS.sludgeDates.push(oldestSurvivor);
-  }
-  setSludge(Math.min(BIN.floorY + 0.5, BIN.floorY + 0.06 + BINS.merged * 0.01));
-  for (const r of data.items) {
-    try { const p = binPieceFrom(r); if (!p) continue; BIN.pile.add(p.m.root); BINS.items.push({ p, ld: r.ld, k: r.k, pose: { x: r.x, z: r.z, q: new THREE.Quaternion(r.q[0], r.q[1], r.q[2], r.q[3]) } }); } catch (e) { }
-  }
+  void data; // the trashcan no longer keeps leftovers, so saved pieces are dropped
+  // Old saves may contain bin pieces; drop them instead of restoring them.
+  clearBinPieces();
 }
 function binLevelStart() {
-  for (const it of BINS.items) binLook(it);
+  clearBinPieces(); // every attempt starts with an empty trashcan
   binCompact(BIN.floorY + 2.0); saveBin();
 }
 
