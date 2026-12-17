@@ -1,1 +1,1 @@
-A fork from https://github.com/aaffffffffff123-lang/block-puzzle with some optimizations and changes
+A fork from https://github.com/aaffffffffff123-lang/block-puzzle with some optimizations and changes (yes its an ai slop fork)
