@@ -2421,11 +2421,13 @@ function findHint(preferred) {
   // A plan that preserves the board is already a solution. Only search for
   // cheaper ones. Before suggesting a removal, try every allowed cut budget.
   const plannedCuts = ps.filter(p => targetOf(p).needCut).length;
-  const maxCuts = plan && plan.kind !== 'remove' ? plannedCuts - 1 : G.cutsLeft;
-  if (maxCuts < 0) return plan;
   const free = ps.filter(p => !p.pos), occ = new Uint8Array(n * n);
   for (const p of ps) if (p.pos) for (const [x, y] of p.cells) occ[(p.pos.y + y) * n + p.pos.x + x] = 1;
   const units = free.map(unitOf);
+  // Unlimited scissors still only allow each cuttable block to be cut once.
+  const cutBudget = us => Math.min(Number.isFinite(G.cutsLeft) ? G.cutsLeft : Infinity, us.filter(u => u.cuts && u.cuts.length).length);
+  const maxCuts = plan && plan.kind !== 'remove' ? plannedCuts - 1 : cutBudget(units);
+  if (maxCuts < 0) return plan;
   for (let c = 0; c <= maxCuts; c++) {
     const r = solveTiling(n, occ, units, c, 90000);
     if (r.ok) {
@@ -2438,11 +2440,11 @@ function findHint(preferred) {
     }
   }
   if (plan) return plan;
-  const allU = ps.map(unitOf);
-  for (let c = 0; c <= G.cutsLeft; c++) {
+  const allU = ps.map(unitOf), allMax = cutBudget(allU);
+  for (let c = 0; c <= allMax; c++) {
     const r = solveTiling(n, null, allU, c, 90000);
     if (r.ok) { const ok = new Set(r.sol.filter(e => e.cut === undefined && ps[e.ui].pos && ps[e.ui].pos.x === e.x && ps[e.ui].pos.y === e.y).map(e => ps[e.ui])); const w = ps.find(p => p.pos && !ok.has(p)); if (w) return { kind: 'remove', p: w }; }
-    if (c === G.cutsLeft && (r.aborted || r.ok)) return { kind: 'unknown' };
+    if (c === allMax && (r.aborted || r.ok)) return { kind: 'unknown' };
   }
   return { kind: 'stuck' };
 }
@@ -2802,7 +2804,7 @@ function clearPieces() {
 function setupLevel(L) {
   clearPieces(); clearPuddles();
   G.level = L; G.spec = levelSpec(L); const puz = buildPuzzle(G.spec); G.N = puz.n;
-  G.cutsTotal = G.cutsLeft = puz.cuts || 0;
+  G.cutsTotal = G.cutsLeft = puz.cuts ? Infinity : 0; G.cutsUsed = 0;
   const r = rngFrom(G.spec.seed ^ 0x5bd1e995);
   const c0 = Math.floor(r() * PALETTE.length); const colors = PALETTE.map((_, i) => (c0 + i * 5) % PALETTE.length);
   G.plan = {};
@@ -3594,7 +3596,7 @@ function cutScale(p) { return clamp(Math.min(1, (INSET - 0.3) / Math.max(p.w, p.
 function cutUI() {
   const b = $('#cutBtn'); if (!b) return;
   b.hidden = !G.cutsTotal;
-  const count = G.cutsLeft;
+  const count = Number.isFinite(G.cutsLeft) ? G.cutsLeft : '∞';
   b.dataset.left = count;
   gameText.bind($('#cutN'), 'cutsLeft', { count });
   gameText.bind(b, 'cutLabel', { count }, 'aria-label');
@@ -5266,7 +5268,7 @@ function pickScissors(rusty) {
 }
 
 function startCutFx(p, seam) {
-  const c = G.cut; c.mode = 'anim'; G.cutsLeft--; cutUI(); controls(); hideGuide(); say('');
+  const c = G.cut; c.mode = 'anim'; if (Number.isFinite(G.cutsLeft)) G.cutsLeft--; G.cutsUsed = (G.cutsUsed || 0) + 1; cutUI(); controls(); hideGuide(); say('');
   const style = window.__cutStyle || (Math.random() < 0.5 ? 'scissors' : 'tear');
   const runs = seamRuns(p, seam);
   p.state = 'cutfx';

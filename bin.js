@@ -2248,7 +2248,7 @@ function makeRescuePieces(R, walkIn) {
     return p;
   });
   G.rackOrder = G.pieces.slice(); R.bodyOf = new Map(G.pieces.map(p => [p.block, p.body])); // a cut keeps the block, so its pieces still know whose they are
-  G.cutsTotal = G.cutsLeft = R.P.cuts; G.moves = []; G.discarded = 0; G.nextId = Math.max(G.nextId, 1);
+  G.cutsTotal = G.cutsLeft = R.P.cuts ? Infinity : 0; G.cutsUsed = 0; G.moves = []; G.discarded = 0; G.nextId = Math.max(G.nextId, 1);
   computeLayout(true);
   const L = G.layout, groups = { '-1': { D: rand(3.3, 3.8), delay: rand(0, 0.3), speed: rand(1.2, 1.4) }, '1': { D: rand(3.3, 3.8), delay: rand(0, 0.3), speed: rand(1.2, 1.4) } };
   for (const p of G.pieces) {
@@ -2311,7 +2311,7 @@ function rescuePlaced(p, full) {
 }
 function rescueHint(preferred) {
   const h = plannedRescueHint(preferred);
-  if (G.cutsLeft === G.cutsTotal || h?.kind === 'place' || h?.kind === 'cut') return h;
+  if ((G.cutsTotal === Infinity ? !G.cutsUsed : G.cutsLeft === G.cutsTotal) || h?.kind === 'place' || h?.kind === 'cut') return h;
   return hintAfterCut(live().filter(p => p.m), preferred);
 }
 function plannedRescueHint(preferred) {
