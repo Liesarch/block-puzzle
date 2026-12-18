@@ -1,11 +1,11 @@
 /* Shared by games. Supply a message catalog and a game-specific preference key. */
-function createGameI18n({ messages, fallback, storageKey, aliases = {} }) {
+function createGameI18n({ messages, fallback, storageKey, aliases = {}, defaultLanguage = 'auto' }) {
   const supported = tag => Object.prototype.hasOwnProperty.call(messages, tag);
   const languageTags = new Map(Object.keys(messages).map(tag => [tag.toLowerCase(), tag]));
   for (const [alias, language] of Object.entries(aliases)) {
     if (supported(language)) languageTags.set(alias.toLowerCase(), language);
   }
-  let preference = 'auto';
+  let preference = defaultLanguage === 'auto' || supported(defaultLanguage) ? defaultLanguage : 'auto';
   try {
     const saved = localStorage.getItem(storageKey);
     if (supported(saved)) preference = saved;

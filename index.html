@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
@@ -7,18 +7,18 @@
 <meta name="theme-color" content="#fff7ea">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title data-i18n="game.title">블록 퍼즐</title>
+<title data-i18n="game.title">Block Puzzle</title>
 <meta name="description" content="">
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=1">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1">
 <meta property="og:type" content="website">
-<meta property="og:title" data-i18n-content="game.title" content="블록 퍼즐">
+<meta property="og:title" data-i18n-content="game.title" content="Block Puzzle">
 <meta property="og:description" content="">
 <meta property="og:url" content="https://aaffffffffff123-lang.github.io/block-puzzle/">
 <meta property="og:image" content="https://aaffffffffff123-lang.github.io/block-puzzle/og.png?v=1">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" data-i18n-content="game.title" content="블록 퍼즐">
+<meta property="og:image:alt" data-i18n-content="game.title" content="Block Puzzle">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://aaffffffffff123-lang.github.io/block-puzzle/og.png?v=1">
 <style>
@@ -169,16 +169,15 @@ nav button.nudge{animation:nudge .9s ease-in-out infinite;border-color:#ff8a5c;c
 }
 .language-setting{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;font-size:14px;color:var(--ink2)}
 .language-setting select{max-width:75%;min-height:32px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:inherit;font:inherit}
-html:lang(ja){font-family:system-ui,"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP",sans-serif}
-html:lang(zh){font-family:system-ui,sans-serif}
-:is(html:lang(ja),html:lang(zh)) #hint{word-break:normal;line-break:strict}
+html:lang(en){font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+#hint{word-break:normal;line-break:strict}
 @media (max-width:520px){
   main{grid-template-columns:minmax(0,1fr)}
   #hint{min-width:0;overflow-wrap:anywhere}
   .brand h1{overflow:hidden;text-overflow:ellipsis}
 }
 @media (max-width:495px){
-  :is(html:lang(ja),html:lang(en)) h1{font-size:clamp(12px,calc(5vw - 6px),16px)}
+  html:lang(en) h1{font-size:clamp(12px,calc(5vw - 6px),16px)}
   footer{gap:7px} .tools{gap:7px}
   #cutBtn{padding-inline:8px}
   #helpBtn{padding-inline:10px}
@@ -203,7 +202,7 @@ html:lang(zh){font-family:system-ui,sans-serif}
   .tools{gap:5px}
 }
 @media (max-width:355px){
-  :is(html:lang(ja),html:lang(en)) .brand h1{white-space:normal;text-wrap:balance;line-height:1.15}
+  html:lang(en) .brand h1{white-space:normal;text-wrap:balance;line-height:1.15}
 }
 @media (max-width:319px){ .brand h1{display:none} }
 #titleDlg .card,#pauseDlg .card{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain}
@@ -215,7 +214,7 @@ html:lang(zh){font-family:system-ui,sans-serif}
 <header>
   <div class="brand">
     <svg class="logo block-logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 12h26v13h18v29H10z" fill="#ff7a5c" stroke="#b5432c" stroke-width="3.4" stroke-linejoin="round"/><path d="M10 12h26v13h18" fill="none" stroke="#ffb59e" stroke-width="2.4" transform="translate(3 3) scale(.92)"/><circle cx="24" cy="38" r="5.4" fill="#fff"/><circle cx="39" cy="38" r="5.4" fill="#fff"/><circle cx="24.6" cy="39.2" r="2.8" fill="#2a211b"/><circle cx="39.6" cy="39.2" r="2.8" fill="#2a211b"/><path d="M26 46q6 5 12 0" stroke="#2a211b" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>
-    <svg class="logo bin-logo" viewBox="0 0 64 64" role="img" data-i18n-aria-label="bin.name">
+    <svg class="logo bin-logo" viewBox="0 0 64 64" role="img" data-i18n-aria-label="bin.name" aria-label="Bin">
       <defs>
         <linearGradient id="binSteel"><stop stop-color="#87929b"/><stop offset=".27" stop-color="#e6edf0"/><stop offset=".58" stop-color="#aab6bc"/><stop offset="1" stop-color="#737e89"/></linearGradient>
       </defs>
@@ -227,18 +226,18 @@ html:lang(zh){font-family:system-ui,sans-serif}
         <path fill="none" stroke="#f8fbff" stroke-width="2.5" d="M15 18q7-2.6 16-2"/>
       </g>
     </svg>
-    <h1 data-i18n="game.title">블록 퍼즐</h1>
+    <h1 data-i18n="game.title">Block Puzzle</h1>
   </div>
-  <div id="levelLabel">레벨 1</div>
+  <div id="levelLabel">Level 1</div>
   <nav>
-    <button id="undoBtn" data-i18n-aria-label="undo" aria-label="마지막 배치 되돌리기" data-i18n-title="undo" title="마지막 배치 되돌리기" disabled><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5"/><path d="M4.5 11H14a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
-    <button id="redoBtn" data-i18n-aria-label="restart" aria-label="이 판 다시 하기" data-i18n-title="restart" title="이 판 다시 하기" disabled><svg viewBox="0 0 24 24"><path d="M20.5 4.5v5h-5"/><path d="M19.4 14.3A7.8 7.8 0 1 1 17.6 6.2l2.9 3.3"/></svg></button>
-    <button id="soundBtn" data-i18n-aria-label="sound" aria-label="소리" data-i18n-title="sound" title="소리"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke-width="1.6"/><path id="waves" d="M15.5 9q2.2 3 0 6M18.5 6.5q4 5.5 0 11"/></svg></button>
-    <button id="pauseBtn" data-i18n-aria-label="pause" aria-label="일시정지" data-i18n-title="pause" title="일시정지"><svg viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="3.2"/></svg></button>
+    <button id="undoBtn" data-i18n-aria-label="undo" aria-label="Undo last placement" data-i18n-title="undo" title="Undo last placement" disabled><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5"/><path d="M4.5 11H14a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+    <button id="redoBtn" data-i18n-aria-label="restart" aria-label="Restart level" data-i18n-title="restart" title="Restart level" disabled><svg viewBox="0 0 24 24"><path d="M20.5 4.5v5h-5"/><path d="M19.4 14.3A7.8 7.8 0 1 1 17.6 6.2l2.9 3.3"/></svg></button>
+    <button id="soundBtn" data-i18n-aria-label="sound" aria-label="Sound" data-i18n-title="sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke-width="1.6"/><path id="waves" d="M15.5 9q2.2 3 0 6M18.5 6.5q4 5.5 0 11"/></svg></button>
+    <button id="pauseBtn" data-i18n-aria-label="pause" aria-label="Pause" data-i18n-title="pause" title="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="3.2"/></svg></button>
   </nav>
 </header>
-<section id="stage"><canvas id="scene" tabindex="-1"></canvas><div id="fade"></div><button id="skipKiln" type="button" hidden data-i18n="bin.skip">건너뛰기</button>
-<a id="arcadeFace" href="https://aaffffffffff123-lang.github.io/arcade/" target="_top" data-i18n-aria-label="arcade" aria-label="혐규오락실">
+<section id="stage"><canvas id="scene" tabindex="-1"></canvas><div id="fade"></div><button id="skipKiln" type="button" hidden data-i18n="bin.skip">Skip</button>
+<a id="arcadeFace" href="https://aaffffffffff123-lang.github.io/arcade/" target="_top" data-i18n-aria-label="arcade" aria-label="Hyeomgyu Arcade">
   <svg viewBox="0 0 48 48" aria-hidden="true">
     <path d="M24.00 2.84 C27.19 2.93 30.48 3.49 33.44 4.70 C36.39 5.91 39.79 7.65 41.72 10.08 C43.64 12.51 44.41 16.18 44.97 19.28 C45.53 22.39 45.73 25.72 45.08 28.74 C44.42 31.76 43.07 35.11 41.06 37.40 C39.05 39.69 35.87 41.15 33.03 42.47 C30.19 43.79 27.09 45.14 24.00 45.31 C20.91 45.47 17.40 44.72 14.49 43.46 C11.58 42.19 8.30 40.21 6.54 37.72 C4.78 35.22 4.45 31.57 3.93 28.51 C3.41 25.45 2.76 22.23 3.42 19.37 C4.08 16.52 6.10 13.90 7.91 11.36 C9.72 8.82 11.61 5.56 14.29 4.14 C16.97 2.72 20.81 2.75 24.00 2.84 Z" fill="#221D1F"/>
     <g stroke="#EFF1EC" stroke-width="2.2" stroke-linecap="round" fill="none">
@@ -251,41 +250,37 @@ html:lang(zh){font-family:system-ui,sans-serif}
 <footer>
   <span id="hint" role="status"></span>
   <div class="tools">
-    <button id="cutBtn" aria-pressed="false" data-i18n-aria-label="cut" aria-label="가위로 자르기" data-i18n-title="cut" title="가위로 자르기" hidden><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M8.3 7.9 20 18.2M8.3 16.1 20 5.8"/></svg><b id="cutN"></b></button>
-    <button id="helpBtn" aria-pressed="false" data-i18n="hint">힌트</button>
+    <button id="cutBtn" aria-pressed="false" data-i18n-aria-label="cut" aria-label="Cut with scissors" data-i18n-title="cut" title="Cut with scissors" hidden><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M8.3 7.9 20 18.2M8.3 16.1 20 5.8"/></svg><b id="cutN"></b></button>
+    <button id="helpBtn" aria-pressed="false" data-i18n="hint">Hint</button>
     <span id="count"></span>
-    <span id="saved" hidden data-i18n-title="rescue.saved"><span id="savedLbl" data-i18n="rescue.saved"></span><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="6.4" height="6.4" rx="1"/><rect x="1" y="8.6" width="6.4" height="6.4" rx="1"/><rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1"/></svg> <span id="savedNum"></span> <small id="savedGoal"></small></span>
+    <span id="saved" hidden data-i18n-title="rescue.saved" title="Blocks used"><span id="savedLbl" data-i18n="rescue.saved">Blocks used</span><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="6.4" height="6.4" rx="1"/><rect x="1" y="8.6" width="6.4" height="6.4" rx="1"/><rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1"/></svg> <span id="savedNum"></span> <small id="savedGoal"></small></span>
   </div>
 </footer>
 </main>
 <div class="dialog" id="pauseDlg"><div class="card">
-  <p class="sub" id="pauseSub">레벨 1</p><h2 data-i18n="pause">일시정지</h2>
-  <button class="primary" id="resumeBtn" data-i18n="resume">계속하기</button>
-  <button class="secondary" id="restartBtn" data-i18n="restart">이 판 다시 하기</button>
-  <button class="secondary" id="upBtn" hidden data-i18n="bin.up">위로 올라가기</button>
-  <button class="secondary" id="replayBtn" hidden data-i18n="replay">지난 판 다시 하기</button>
-  <button class="secondary" id="downBtn" hidden data-i18n="bin.down">쓰레기통으로 내려가기</button>
+  <p class="sub" id="pauseSub">Level 1</p><h2 data-i18n="pause">Pause</h2>
+  <button class="primary" id="resumeBtn" data-i18n="resume">Resume</button>
+  <button class="secondary" id="restartBtn" data-i18n="restart">Restart level</button>
+  <button class="secondary" id="upBtn" hidden data-i18n="bin.up">Go back up</button>
+  <button class="secondary" id="replayBtn" hidden data-i18n="replay">Replay a level</button>
+  <button class="secondary" id="downBtn" hidden data-i18n="bin.down">Go down into the bin</button>
   <label class="language-setting">
-    <span data-i18n="settings.language">언어</span>
+    <span data-i18n="settings.language">Language</span>
     <select data-language-select>
-      <option value="auto" data-i18n="settings.auto">브라우저 언어</option>
-      <option value="ko" lang="ko">한국어</option>
-      <option value="ja" lang="ja">日本語</option>
+      <option value="auto" data-i18n="settings.auto">Browser language</option>
       <option value="en" lang="en">English</option>
-      <option value="zh-Hans" lang="zh-Hans">简体中文</option>
-      <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
     </select>
   </label>
-  <p class="sub credit" data-i18n="pianoCredit">피아노 음원: Salamander Grand Piano V3 (Alexander Holm, CC BY 3.0)</p>
+  <p class="sub credit" data-i18n="pianoCredit">Piano samples: Salamander Grand Piano V3 (Alexander Holm, CC BY 3.0)</p>
 </div></div>
 <div class="dialog" id="redoDlg"><div class="card">
-  <p class="sub" id="redoSub">레벨 1</p><h2 data-i18n="restartPrompt">다시 할까요?</h2>
-  <button class="primary" id="redoYes" data-i18n="startOver">처음부터 다시 하기</button>
-  <button class="secondary" id="redoNo" data-i18n="resume">계속하기</button>
+  <p class="sub" id="redoSub">Level 1</p><h2 data-i18n="restartPrompt">Restart this level?</h2>
+  <button class="primary" id="redoYes" data-i18n="startOver">Start over</button>
+  <button class="secondary" id="redoNo" data-i18n="resume">Resume</button>
 </div></div>
 <div class="dialog" id="clearDlg"><div class="card">
-  <p class="sub" id="clearSub">레벨 1</p><h2 data-i18n="levelClear">레벨 클리어</h2>
-  <button class="primary" id="nextBtn" data-i18n="nextLevel">다음 레벨</button>
+  <p class="sub" id="clearSub">Level 1</p><h2 data-i18n="levelClear">Level cleared</h2>
+  <button class="primary" id="nextBtn" data-i18n="nextLevel">Next level</button>
 </div></div>
 <div class="dialog open" id="titleDlg"><div class="card title-card">
   <svg class="big-logo" viewBox="0 0 120 96" aria-hidden="true">
@@ -302,35 +297,31 @@ html:lang(zh){font-family:system-ui,sans-serif}
       <path d="M90 61q4 3 8 0" stroke="#2a1d15" stroke-width="2.4" fill="none" stroke-linecap="round"/>
     </g>
   </svg>
-  <h2 class="title-name" data-i18n="game.title">블록 퍼즐</h2>
-  <button class="primary" id="startBtn" data-i18n="start">시작하기</button>
-  <button class="secondary" id="titleReplayBtn" hidden data-i18n="replay">지난 판 다시 하기</button>
+  <h2 class="title-name" data-i18n="game.title">Block Puzzle</h2>
+  <button class="primary" id="startBtn" data-i18n="start">Start</button>
+  <button class="secondary" id="titleReplayBtn" hidden data-i18n="replay">Replay a level</button>
   <label class="language-setting">
-    <span data-i18n="settings.language">언어</span>
+    <span data-i18n="settings.language">Language</span>
     <select data-language-select>
-      <option value="auto" data-i18n="settings.auto">브라우저 언어</option>
-      <option value="ko" lang="ko">한국어</option>
-      <option value="ja" lang="ja">日本語</option>
+      <option value="auto" data-i18n="settings.auto">Browser language</option>
       <option value="en" lang="en">English</option>
-      <option value="zh-Hans" lang="zh-Hans">简体中文</option>
-      <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
     </select>
   </label>
 </div></div>
 <div class="dialog" id="pickDlg"><div class="card pick-card">
-  <h2 data-i18n="replay">지난 판 다시 하기</h2>
+  <h2 data-i18n="replay">Replay a level</h2>
   <div class="levels" id="levelGrid"></div>
-  <button class="secondary" id="pickBack" data-i18n="back">돌아가기</button>
+  <button class="secondary" id="pickBack" data-i18n="back">Back</button>
 </div></div>
-<button id="reload" data-i18n="reload">화면을 다시 불러오기</button>
-<script src="game-i18n.js?v=2"></script>
-<script src="messages.js?v=16"></script>
+<button id="reload" data-i18n="reload">Reload screen</button>
+<script src="game-i18n.js?v=3"></script>
+<script src="messages.js?v=17"></script>
 <script>
 const gameText = createGameI18n({
   messages: blockPuzzleMessages,
-  fallback: 'ko',
+  fallback: 'en',
   storageKey: 'bp.language',
-  aliases: { zh: 'zh-Hans', 'zh-TW': 'zh-Hant', 'zh-HK': 'zh-Hant', 'zh-MO': 'zh-Hant' }
+  defaultLanguage: 'en'
 });
 function displayLevelLabels(level) {
   for (const id of ['levelLabel', 'pauseSub', 'redoSub', 'clearSub']) {
@@ -380,7 +371,7 @@ window.__SCREAM__="SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA/
 (async function(){
 
 /* =========================================================
-   블록 퍼즐 — game script
+  Block Puzzle — game script
    ========================================================= */
 
 /* ---------- 0. helpers ---------- */
@@ -3137,7 +3128,7 @@ function animatePiece(p, dt) {
   }
   if (p.tiltX || p.tiltZ) { rx += p.tiltX || 0; rz += p.tiltZ || 0; if (p.state !== 'cutfx') { const d = Math.exp(-dt * 3.5); p.tiltX = (p.tiltX || 0) * d; p.tiltZ = (p.tiltZ || 0) * d; p.peelLift = (p.peelLift || 0) * d; } }
   const tr = tremOf(p); p.trNow = tr; let jx = 0, jz = 0;
-  if (tr > 0.005) { // 사시나무 떨듯: the whole body shudders, with sudden jerks on top
+  if (tr > 0.005) { // like a trembling aspen: the whole body shudders, with sudden jerks on top
     const T = tremble(p, tr, dt), sp = T.sp * T.sp * T.spS, w = G.time * TAU, sd = p.seed || 0;
     const oa = Math.sin(w * 11.3 + sd * 5) * 0.65 + Math.sin(w * 7.1 + sd) * 0.35, ob = Math.sin(w * 12.7 + sd * 3) * 0.6 + Math.sin(w * 8.3 + sd * 2) * 0.4;
     rx += (T.a * 0.06 + oa * 0.07) * tr + sp * 0.08 * tr; rz += (T.b * 0.07 + ob * 0.085) * tr + sp * 0.16 * tr; jx = (T.c * 0.03 + ob * 0.03 + sp * 0.05) * tr; jz = (T.d * 0.025 + oa * 0.02) * tr;
@@ -4028,7 +4019,7 @@ function seamPointWorld(F, u, y = TOP) { // a point on the seam line of the (unc
   const local = F.seam.axis === 'v' ? V3(at, y, u) : V3(u, y, at);
   return p.m.root.localToWorld(local);
 }
-// scissors: each bite opens, grinds in twice (드… 드득), snaps through (써걱), then stops while it shakes
+// scissors: each bite opens, grinds in twice, snaps through, then stops while it shakes
 const BITE = { open: 0.28, j1: 0.11, s1: 0.2, j2: 0.11, s2: 0.15, snap: 0.07, pause: 0.95 };
 const BITE_T = BITE.open + BITE.j1 + BITE.s1 + BITE.j2 + BITE.s2 + BITE.snap + BITE.pause;
 // tearing itself: strain, a first tear, stop; strain, it comes apart, stop; one last pull until the strands give
@@ -5541,7 +5532,7 @@ function tearMain(F,dt) {
     if (F.t < TEAR.a1) { // first pull: it strains against itself
       const k = F.t / TEAR.a1; F.shake = 0.5 + 0.9 * k; F.trem = 0.7 + 0.2 * k; p.contort = Math.max(p.contort || 0, 0.4 + 0.5 * k);
       if (F.t > 0.42) once('c1', () => { SND.crunch && SND.crunch(0.4); p.fxBy = -0.03; });
-    } else if (F.t < tA2) { // 드득 — something gives; it stops, shaking
+    } else if (F.t < tA2) { // a dull crack — something gives; it stops, shaking
       once('t1', () => { SND.crunch && SND.crunch(1.05); SND.yelp && SND.yelp(p, 0); setMood(p, 'agony', 0.55); p.contort = 1; p.contortHold = G.time + 0.35; p.fxBy = -0.06;
         const w = seamPointWorld(F, third); w.y -= TOP * sc * 0.3; juiceBurst(w, p.color, 7, 0.8, 0.07 * Math.max(0.8, sc)); });
       if (F.t > TEAR.a1 + 0.35) once('m1', () => { SND.moan && SND.moan(p, 1); setMood(p, 'pain'); });
@@ -5795,7 +5786,7 @@ function drawFaceBin(c, M) {
     c.fillStyle = '#fbf6e8'; for (const dx of [-30, 18]) { c.fillRect(mx + dx, my + 30, 11, 9); } // a couple of lower teeth
     c.restore(); c.lineWidth = 8; c.strokeStyle = ink; c.stroke();
     c.strokeStyle = 'rgba(170,215,245,.85)'; c.lineWidth = 3; c.beginPath(); c.moveTo(mx - 30, my - 28); c.quadraticCurveTo(mx - 36, my + 4, mx - 31, my + 30); c.stroke(); // spit strung across
-  } else if (M.mouth === 'wail') { // 으아앙: wide at the bottom, the lower lip shaking
+  } else if (M.mouth === 'wail') { // a wail: wide at the bottom, the lower lip shaking
     c.beginPath(); c.moveTo(mx - 26, my - 16); c.quadraticCurveTo(mx, my - 24, mx + 26, my - 16); c.lineTo(mx + 42, my + 22);
     for (let i = 0; i <= 6; i++) c.lineTo(mx + 42 - i * 14, my + 26 + (i % 2 ? 5 : 0)); c.closePath();
     c.fillStyle = '#3c1010'; c.fill(); c.save(); c.clip();
@@ -7094,14 +7085,14 @@ const SND = (() => {
       splash(t + 0.05, 0.9);
     },
     binBreath,
-    scream(p, how) { // 꺄아아아아… — the recording, whole or shorter, dying away at the end; the synth shriek only if it failed to load
+    scream(p, how) { // a shriek — the recording, whole or shorter, dying away at the end; the synth shriek only if it failed to load
       if (G.rescue) return lowWail(p,true);
       const r = cryRate(p) * (1 + (Math.random() - 0.5) * 0.04), whole = how ? how === 'whole' : Math.random() < 0.6;
       if (cry(p, whole ? { rate: r, vol: 0.1, wet: 0.2, fade: 0.3, fall: 0.84 } : { rate: r, len: 1.05 + Math.random() * 0.4, vol: 0.1, wet: 0.2, fade: 0.22, fall: 0.86 })) return;
       if (Math.random() < 0.5) shriek(p, { f0: 880, dur: 1.15, vowels: [[0, 'i'], [0.08, 'a'], [1.0, 'a'], [1.15, 'e']], start: 0.78, top: 1.4, breaks: 2, rough: 0.6, flutter: 75, sub: 0.42, drive: 4.4, breath: 0.38, vol: 0.026, wet: 0.2, cut: 0.25, catch: false });
       else shriek(p, { f0: 980, dur: 1.1, vowels: [[0, 'i'], [0.12, 'e'], [1.1, 'e']], start: 0.82, top: 1.38, breaks: 3, rough: 0.62, flutter: 85, sub: 0.45, drive: 4.6, breath: 0.4, vol: 0.026, wet: 0.2, cut: 0.25, catch: false });
     },
-    yelp(p, n = 0, how) { // a short 꺄아악 / 아아악, a little higher and louder each bite
+    yelp(p, n = 0, how) { // a short shriek / cry, a little higher and louder each bite
       if (G.rescue) return lowWail(p,false,n);
       const r = Math.min(1.3, cryRate(p) * (1 + 0.05 * Math.min(n, 4)) * (1 + (Math.random() - 0.5) * 0.04)), v = 0.09 * (1 + 0.07 * Math.min(n, 4));
       const mid = how ? how === 'mid' : Math.random() < 0.35; // mostly the onset, sometimes a piece from the middle with a slide up
@@ -7109,7 +7100,7 @@ const SND = (() => {
                      : { rate: r, len: 0.34 + Math.random() * 0.12, vol: v, wet: 0.15, fade: 0.11, fall: 0.9 })) return;
       shriek(p, { f0: 860 * (1 + 0.08 * n), dur: 0.3 + Math.random() * 0.06, vowels: [[0, 'i'], [0.05, 'a'], [0.3, 'a']], start: 0.85, rise: 0.03, top: 1.3, breaks: Math.random() < 0.5 ? 1 : 0, rough: 0.55, flutter: 70, sub: 0.35, drive: 4, breath: 0.35, vol: 0.03, wet: 0.14, cut: 0.1, catch: false });
     },
-    groan(p) { // straining through clenched teeth: "으으으읏"
+    groan(p) { // straining through clenched teeth: "a low groan"
       if (!ready()) return;
       // In the bin, keep the breath before the cry without the rising vowel.
       if (!G.rescue) vox(p, { f0: 300, dur: 1.0, vary: 0.08, fs: 1.1,
@@ -7250,7 +7241,7 @@ const SND = (() => {
       }
     },
     // down in the bin
-    chime() { // 띠리링: a quick run up a little bell, glitter on the end of it
+    chime() { // a chime: a quick run up a little bell, glitter on the end of it
       if (!ready()) return; const t = now();
       [1318.5, 1661.2, 1975.5, 2637.0].forEach((f, i) => { const tt = t + i * 0.058;
         tone('sine', f, f, tt, 0.002, 0.95 - i * 0.12, 0.065, { wet: 0.5 }); tone('sine', f * 2.76, f * 2.76, tt, 0.001, 0.22, 0.016, { wet: 0.55 }); tone('triangle', f * 2, f * 2, tt, 0.001, 0.1, 0.011, { wet: 0.4 }); });
@@ -7376,24 +7367,24 @@ const SND = (() => {
       if (tinIn) tinIn.gain.setTargetAtTime(on ? 0.2 : 0, t, 0.25);
       if (vgain) vgain.gain.setTargetAtTime(on ? 0.34 : 0.22, t, 0.3);
     },
-    // cutting, up close. 서걱 (sharp scissors), 뜨득 (tearing), and down in the bin: 끼이익, 우득, the grinding, the teeth
+    // cutting, up close. a sharp chop, a tear, and down in the bin: a squeal, a crunch, the grinding, the teeth
     _clicks(t, n, span, fLo, fHi, q, peak, dec, pan, wet = 0.05) { for (let i = 0; i < n; i++) { const tt = t + Math.random() * span; noise(tt, 0.0006, dec * (0.6 + Math.random() * 0.8), peak * (0.5 + Math.random() * 0.6), 'bandpass', fLo + Math.random() * (fHi - fLo), fLo, q, { pan, wet }); } },
-    seogeok(p, i = 0) { // 서걱: sharp blades shearing clean through, the last of it giving with a crisp chop
+    seogeok(p, i = 0) { // a sharp chop: blades shearing clean through, the last of it giving with a crisp chop
       if (!ready()) return; const t = now(), pan = panOf(p), j = 1 + (Math.random() - 0.5) * 0.12;
-      noise(t, 0.016, 0.085, 0.2, 'bandpass', 3400 * j, 7600 * j, 1.3, { pan, wet: 0.06 }); // 서: the edges sliding through
+      noise(t, 0.016, 0.085, 0.2, 'bandpass', 3400 * j, 7600 * j, 1.3, { pan, wet: 0.06 }); // the edges sliding through
       this._clicks(t + 0.004, 16, 0.085, 2600, 6200, 2.2, 0.16, 0.006, pan); // fibres cut one after another
       const c = t + 0.095;
-      noise(c, 0.0008, 0.04, 0.34, 'bandpass', 1900 * j, 1200, 1.4, { pan, wet: 0.06 }); // 걱
+      noise(c, 0.0008, 0.04, 0.34, 'bandpass', 1900 * j, 1200, 1.4, { pan, wet: 0.06 }); // a click
       noise(c, 0.0004, 0.012, 0.32, 'highpass', 4200, 3600, 0.8, { pan, wet: 0.05 }); // the blades meeting
       tone('sine', 230 * j, 95, c, 0.002, 0.07, 0.13, { pan, wet: 0.04 });
       for (const [f, g, d] of [[3300, 0.028, 0.16], [5100, 0.018, 0.11], [7300, 0.01, 0.07]]) tone('sine', f * j, f * j * 0.996, c, 0.001, d, g, { pan, wet: 0.18 });
       splash(c + 0.02, 0.22, pan);
     },
-    tteudeuk(k = 1, long = 0) { // 뜨득: a dull give, then the tissue crackling apart
+    tteudeuk(k = 1, long = 0) { // a dull tear: a give, then the tissue crackling apart
       if (!ready()) return; const t = now(); k = clamp(k, 0.3, 1.6);
-      noise(t, 0.002, 0.045, 0.3 * k, 'lowpass', 950, 380, 1, { wet: 0.06 }); tone('sine', 150, 68, t, 0.002, 0.06, 0.16 * k, { wet: 0.04 }); // 뜨
+      noise(t, 0.002, 0.045, 0.3 * k, 'lowpass', 950, 380, 1, { wet: 0.06 }); tone('sine', 150, 68, t, 0.002, 0.06, 0.16 * k, { wet: 0.04 }); // a dull tear
       const c0 = t + 0.035, span = long ? 0.24 : 0.09, n = Math.round((9 + 8 * k) * (long ? 2.2 : 1));
-      let tt = c0; for (let i = 0; i < n; i++) { tt += rand(0.003, long ? 0.018 : 0.011); noise(tt, 0.0005, rand(0.005, 0.013), rand(0.12, 0.3) * k, 'bandpass', rand(900, 3300), 800, 2.5, { wet: 0.05 }); } // 득
+      let tt = c0; for (let i = 0; i < n; i++) { tt += rand(0.003, long ? 0.018 : 0.011); noise(tt, 0.0005, rand(0.005, 0.013), rand(0.12, 0.3) * k, 'bandpass', rand(900, 3300), 800, 2.5, { wet: 0.05 }); } // a dull tear
       noise(c0, 0.01, span + 0.05, 0.11 * k, 'bandpass', 700, 2600, 1.1, { wet: 0.06 }); // the rip under it
       noise(c0 + 0.02, 0.006, 0.09, 0.12 * k, 'bandpass', 520, 260, 3, { wet: 0.06 });
       splash(c0 + 0.04, 0.3 * k);
@@ -7412,7 +7403,7 @@ const SND = (() => {
       for (let i = 0, n = 1 + ((Math.random() * 2.5) | 0); i < n; i++) noise(t + i * rand(0.003, 0.008), 0.0004, rand(0.004, 0.009), rand(0.1, 0.18) * k, 'bandpass', rand(1500, 3600), 1300, 3, { wet: 0.05 });
       tone('sine', rand(380, 520), 180, t, 0.001, 0.025, 0.04 * k, { wet: 0.03 });
     },
-    stretchCreak(k = 1) { // flesh pulled past what it can take: a low creaking strain, 끄으윽
+    stretchCreak(k = 1) { // flesh pulled past what it can take: a low creaking strain
       if (!ready()) return; const t0 = now(), dur = 0.55 + 0.3 * Math.random();
       const o = ctx.createOscillator(); o.type = 'sawtooth'; let f = 78; o.frequency.setValueAtTime(f, t0);
       for (let tt = t0 + 0.03; tt < t0 + dur; tt += 0.02 + Math.random() * 0.035) { f = clamp(f * (1 + (Math.random() - 0.45) * 0.18), 55, 140); o.frequency.setValueAtTime(f, tt); } // sticking and slipping
@@ -7421,7 +7412,7 @@ const SND = (() => {
       const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.09 * k * VOL, t0 + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.08);
       o.connect(bp); bp.connect(g2); g2.connect(g); out(g, 0, 0.08); o.start(t0); o.stop(t0 + dur + 0.1); am.start(t0); am.stop(t0 + dur + 0.1);
     },
-    rustyCreak(k = 1) { // a rusted pivot: 끼이익
+    rustyCreak(k = 1) { // a rusted pivot: a squeal
       if (!ready()) return; const t0 = now(), dur = 0.28 + 0.14 * Math.random();
       const o = ctx.createOscillator(); o.type = 'sawtooth'; let f = 1450 + Math.random() * 500; o.frequency.setValueAtTime(f, t0);
       for (let tt = t0 + 0.02; tt < t0 + dur; tt += 0.018 + Math.random() * 0.03) { f = clamp(f * (1 + (Math.random() - 0.4) * 0.12), 1100, 2600); o.frequency.setValueAtTime(f, tt); }
@@ -7431,7 +7422,7 @@ const SND = (() => {
       o.connect(bp); bp.connect(g2); g2.connect(g); out(g, 0, 0.12); o.start(t0); o.stop(t0 + dur + 0.05); am.start(t0); am.stop(t0 + dur + 0.05);
       noise(t0, 0.02, dur, 0.04 * k, 'bandpass', 900, 1300, 6, { wet: 0.1 }); // grit in the joint
     },
-    dullBite(k = 1) { // a blunt blade crushing instead of cutting: 우득
+    dullBite(k = 1) { // a blunt blade crushing instead of cutting: a crunch
       if (!ready()) return; const t = now(); k = clamp(k, 0.3, 1.5);
       noise(t, 0.003, 0.13, 0.36 * k, 'lowpass', 720, 240, 1.2, { wet: 0.06 });
       tone('sine', 128, 52, t, 0.003, 0.12, 0.22 * k, { wet: 0.04 });
@@ -7456,7 +7447,7 @@ const SND = (() => {
       for (let i = 0; i < 3; i++) noise(t + i * rand(0.02, 0.04), 0.005, rand(0.05, 0.09), 0.13 * k, 'bandpass', rand(420, 650), rand(900, 1300), 4, { wet: 0.08 });
       tone('sine', 190, 85, t, 0.004, 0.13, 0.1 * k, { wet: 0.05 }); splash(t + 0.03, 0.4 * k);
     },
-    toothCrack(p, stage = 1) { // 빠각: a tooth giving under its own bite
+    toothCrack(p, stage = 1) { // a crack: a tooth giving under its own bite
       if (!ready()) return; const t = now(), pan = panOf(p), k = stage >= 2 ? 1.3 : 1;
       noise(t, 0.0004, 0.02, 0.45 * k, 'highpass', 2200, 1800, 0.9, { pan, wet: 0.06 });
       tone('sine', rand(3800, 5000), 3000, t, 0.0005, 0.045, 0.07 * k, { pan, wet: 0.1 });
@@ -7464,7 +7455,7 @@ const SND = (() => {
       tone('sine', 300, 120, t, 0.001, 0.05, 0.1 * k, { pan, wet: 0.03 });
     },
     shardTick() { if (!ready()) return; recent.tick = recent.tick || []; if (!limit('tick', 4, 100)) return; const t = now(), f = rand(5000, 8200); tone('sine', f, f * 0.98, t, 0.0004, 0.03, 0.022, { wet: 0.15 }); },
-    sniffle(p) { // 훌쩍: a wet sniff, sometimes two
+    sniffle(p) { // a wet sniff, sometimes two
       if (!ready()) return; const t0 = now(), pan = panOf(p), n = Math.random() < 0.5 ? 2 : 1;
       for (let i = 0; i < n; i++) { const t = t0 + i * 0.22;
         noise(t, 0.06, 0.1, 0.075, 'bandpass', 1700, 3300, 1.4, { pan, wet: 0.06 });
@@ -7472,7 +7463,7 @@ const SND = (() => {
         noise(t + 0.15, 0.0008, 0.02, 0.09, 'bandpass', 950, 700, 2.5, { pan, wet: 0.05 }); }
     },
     snotPop(p) { if (!ready()) return; const t = now(), pan = panOf(p); tone('sine', 520, 1500, t, 0.001, 0.03, 0.04, { glide: 0.02, pan, wet: 0.1 }); noise(t, 0.0005, 0.012, 0.06, 'bandpass', 2400, 2000, 2, { pan, wet: 0.05 }); },
-    sobWail(p, k = 1) { // 흐어엉, then the breath catches
+    sobWail(p, k = 1) { // a sob, then the breath catches
       vox(p, { f0: (G.rescue ? 240 : 420) * (0.95 + Math.random() * 0.1), dur: 1.05, vary: 0.08, fs: 1.12,
         pitch: [[0, 1.0], [0.12, 1.22], [0.45, 1.08], [0.8, 0.92], [1.05, 0.8]],
         vowels: [[0, 'eu'], [0.15, 'eo'], [0.7, 'eo'], [1.05, 'eu']],
@@ -7680,7 +7671,7 @@ function openRedo() {
 $('#redoBtn').addEventListener('click', () => { SND.unlock(); SND.ui(); openRedo(); });
 $('#redoYes').addEventListener('click', () => { SND.ui(); restartLevel(); });
 $('#redoNo').addEventListener('click', () => { resumeGame(); SND.ui(); });
-// 혐규오락실: leave in place from the title, open a new tab once a level is going so it is not lost
+// Hyeomgyu Arcade: leave in place from the title, open a new tab once a level is going so it is not lost
 $('#arcadeFace').addEventListener('click', () => {
   const f = $('#arcadeFace');
   if (G.mode === 'title') { f.target = '_top'; f.removeAttribute('rel'); } else { f.target = '_blank'; f.rel = 'noopener'; }

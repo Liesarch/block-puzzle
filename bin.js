@@ -2614,7 +2614,7 @@ function updatePour(R, dt) {
   if (!R.beamed && R.t > 0.14) {
     R.beamed = true;
     for (const p of G.pieces) if (p.pos && p.m && p.hasFace) { setMood(p, 'beam'); p.cheerUntil = G.time + 99; p.cheerCalm = false; p.winceAt = G.time + 99; dullEyes(p, false); }
-    // 야아아아 — every one of them, until the glaze is over its mouth (four voices at most; the rest cheer without being heard over them)
+    // a yell — every one of them, until the glaze is over its mouth (four voices at most; the rest cheer without being heard over them)
     const Z = R.glz, fs = Z ? Z.faces.slice().sort((a,b)=>a.coverAt-b.coverAt).filter((f,i,a)=> a.length<=4 || [0,Math.floor(a.length/3),Math.floor(a.length*2/3),a.length-1].includes(i)) : [];
     for (const F of fs) { const at = 0.036+fs.indexOf(F)*0.071+rand(0,0.06), cheer = F.coverAt - R.t - at; if (cheer < 0.2) continue; F.submerge = SND.cheerDrown(F.p,{at,cheer,live:true,part:fs.indexOf(F),lead:F===fs[fs.length-1]}); }
   }
