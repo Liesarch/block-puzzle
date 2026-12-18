@@ -68,6 +68,7 @@ function node(name, parent = null, visible = true) {
 CULL.refresh();
 assert.equal(camera.updated >= 1, true);
 assert.equal(CULL.ready, true);
+assert.equal(CULL.backface, true);
 
 // Root culling hides out-of-view subtrees for the render call only.
 sphereTest = s => s.center.x < 5; // x < 5 is in view
@@ -169,6 +170,40 @@ assert.equal(CULL.objectInView(pRoot, 0, 0, 0, 1), true);
 assert.equal(CULL.objectInView(stain, 0, 0, 0, 1), true);
 CULL.enabled = true;
 
+// Backface culling: enabled by default, and toggling switches non-double-sided
+// materials to DoubleSide (disabling it) and restores their original sides.
+const gl2 = {
+  CULL_FACE: 2884, BACK: 1028, calls: [],
+  enable(c) { this.calls.push(['enable', c]); },
+  disable(c) { this.calls.push(['disable', c]); },
+  cullFace(c) { this.calls.push(['cullFace', c]); }
+};
+const frontMat = { side: 0, needsUpdate: false };
+const doubleMat = { side: 2, needsUpdate: false };
+const backMat = { side: 1, needsUpdate: false };
+const arrayMat = { side: 0, needsUpdate: false };
+const backfaceScene = { traverse(fn) { fn({ material: frontMat }); fn({ material: doubleMat }); fn({ material: backMat }); fn({ material: [arrayMat] }); } };
+const backfaceRenderer = { getContext: () => gl2 };
+const backfaceCtx = vm.createContext({ THREE: Object.assign({}, THREE, { DoubleSide: 2 }), camera, renderer: backfaceRenderer, scene: backfaceScene });
+vm.runInContext(cullSource + '\nthis.CULL = CULL;', backfaceCtx);
+const CULL2 = backfaceCtx.CULL;
+assert.equal(CULL2.backface, true);
+CULL2.setBackfaceCulling(false);
+assert.equal(CULL2.backface, false);
+assert.equal(frontMat.side, 2);
+assert.equal(doubleMat.side, 2);
+assert.equal(backMat.side, 2);
+assert.equal(arrayMat.side, 2);
+assert(gl2.calls.some(c => c[0] === 'disable' && c[1] === gl2.CULL_FACE));
+CULL2.setBackfaceCulling(true);
+assert.equal(CULL2.backface, true);
+assert.equal(frontMat.side, 0);
+assert.equal(doubleMat.side, 2);
+assert.equal(backMat.side, 1);
+assert.equal(arrayMat.side, 0);
+assert(gl2.calls.some(c => c[0] === 'enable' && c[1] === gl2.CULL_FACE));
+assert(gl2.calls.some(c => c[0] === 'cullFace' && c[1] === gl2.BACK));
+
 /* ---------- 2. Static wiring checks for main view and bin view ---------- */
 // Every game render call goes through renderScene (which restores logical flags).
 const renderCalls = [...host.matchAll(/renderer\.render\(scene, camera\)/g)].length;
@@ -179,6 +214,24 @@ assert(host.includes('if (!renderer.getContext().isContextLost()) renderScene();
 assert(host.includes('tick(dt);\n  renderScene();'));
 assert(host.includes('render() { renderScene(); }'));
 assert(!/renderer\.render\(/.test(bin));
+// Backface culling is enabled explicitly in the renderer setup and exposed
+// through the CULL manager (default on, toggleable with the original sides saved).
+assert(host.includes('gl.enable(gl.CULL_FACE)'));
+assert(host.includes('gl.cullFace(gl.BACK)'));
+assert(host.includes('CULL.setBackfaceCulling(true)'));
+assert(host.includes('backfaceMaterials'));
+
+// The renderer setup really issues the GL backface-culling commands.
+const gl3 = {
+  CULL_FACE: 2884, BACK: 1028, calls: [],
+  enable(c) { this.calls.push(['enable', c]); },
+  disable(c) { this.calls.push(['disable', c]); },
+  cullFace(c) { this.calls.push(['cullFace', c]); }
+};
+const setupSrc = section(host, 'renderer.setClearColor(HORIZON, 1);', 'const scene = new THREE.Scene();');
+vm.runInContext(setupSrc, vm.createContext({ HORIZON: 0, renderer: { getContext: () => gl3, setClearColor() {} } }));
+assert(gl3.calls.some(c => c[0] === 'enable' && c[1] === gl3.CULL_FACE));
+assert(gl3.calls.some(c => c[0] === 'cullFace' && c[1] === gl3.BACK));
 
 // Main roots and dynamic pieces are registered.
 for (const s of [
