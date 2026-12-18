@@ -775,6 +775,15 @@ if (!renderer) { gameText.bind($('#hint'), 'no3d'); return; }
 MAX_ANISO = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
 const HORIZON = new THREE.Color('#e3f3ee'), ZENITH = new THREE.Color('#62b8ec');
 renderer.setClearColor(HORIZON, 1);
+// Backface culling: discard triangles facing away from the camera before the
+// fragment shader. Three.js defaults opaque materials to FrontSide and turns
+// culling off for DoubleSide materials, but set the GL state explicitly so the
+// optimization is active before the first material is submitted.
+{
+  const gl = renderer.getContext();
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+}
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HORIZON, 40, 150);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 900);
@@ -1927,16 +1936,57 @@ function updateCam(dt) {
   }
 }
 /* ---------- 8b. culling ----------
-   Logical .visible flags belong to gameplay (showOutside, phase switches, lane hiding,
-   and so on). Render culling never edits those flags permanently: it hides only for the
-   duration of renderer.render() and restores them in a finally block. */
+   Render-pass optimizations: frustum culling hides whole objects/subtrees that
+   are outside the camera, and backface culling discards triangles whose front
+   face points away from it (per material; DoubleSide opts out). Logical .visible
+   flags belong to gameplay (showOutside, phase switches, lane hiding,
+   and so on). Render culling never edits those flags permanently: it hides only
+   for the duration of renderer.render() and restores them in a finally block. */
 const CULL = (() => {
   const frustum = new THREE.Frustum(), proj = new THREE.Matrix4(), sphere = new THREE.Sphere(), center = new THREE.Vector3();
+  const backfaceMaterials = new Map();
+  const DOUBLE_SIDE = THREE.DoubleSide === undefined ? 2 : THREE.DoubleSide;
   const roots = [], providers = [], hidden = [];
   let ready = false;
   const api = {
     enabled: true,
+    backface: true,
     get ready() { return ready; },
+    // Backface culling is the renderer's per-triangle culling (FrontSide materials
+    // cull back faces; DoubleSide materials opt out). Turning it off switches every
+    // non-double-sided material in the scene to DoubleSide and restores the original
+    // sides when re-enabled. The GL state is kept in sync as well.
+    setBackfaceCulling(on) {
+      api.backface = !!on;
+      let gl = null;
+      try { gl = (typeof renderer !== 'undefined' && renderer && renderer.getContext) ? renderer.getContext() : null; } catch (e) { gl = null; }
+      if (gl) {
+        if (api.backface) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); }
+        else gl.disable(gl.CULL_FACE);
+      }
+      if (api.backface) {
+        for (const [m, side] of backfaceMaterials) { m.side = side; m.needsUpdate = true; }
+        backfaceMaterials.clear();
+      } else if (typeof scene !== 'undefined' && scene && typeof scene.traverse === 'function') {
+        try {
+          const seen = new Set();
+          scene.traverse(o => {
+            const m = o && o.material;
+            if (!m) return;
+            for (const mat of Array.isArray(m) ? m : [m]) {
+              if (!mat || seen.has(mat)) continue;
+              seen.add(mat);
+              if (mat.side !== DOUBLE_SIDE && !backfaceMaterials.has(mat)) {
+                backfaceMaterials.set(mat, mat.side);
+                mat.side = DOUBLE_SIDE;
+                mat.needsUpdate = true;
+              }
+            }
+          });
+        } catch (e) { /* keep the flag/GL state if a mock scene cannot be traversed */ }
+      }
+      return api.backface;
+    },
     refresh() {
       camera.updateMatrixWorld();
       proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -2000,6 +2050,10 @@ const CULL = (() => {
   };
   return api;
 })();
+// Backface culling is enabled by default: the frustum skips whole objects and the
+// renderer discards back-facing triangles. DoubleSide materials opt out of the
+// per-triangle culling; the setter can turn the global optimization off/on.
+CULL.setBackfaceCulling(true);
 function renderScene() {
   CULL.refresh();
   try { CULL.run(); renderer.render(scene, camera); }
