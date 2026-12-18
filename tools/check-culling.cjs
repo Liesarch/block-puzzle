@@ -286,4 +286,216 @@ const sb = Array.from(sbCtx.stageCullBounds());
 assert.deepEqual(sb.slice(0, 3), [2, 8, -3]);
 assert(sb[3] > 10);
 
-console.log('Culling checks passed: render-pass restore, providers, main roots, bin stage roots, CPU gates.');
+/* ---------- 3. Batching: static bin props (mounds, mould defects, nails/rings/tape) ---------- */
+// The real batchStatic helper runs on tiny math/attribute mocks. This checks that
+// static meshes collapse per material, that transforms are baked into root space,
+// that noBatch/multi-material meshes survive, and that geometries are only
+// disposed when nothing else still uses them.
+class Mat4 {
+  constructor() { this.elements = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; }
+  copy(m) { for (let i = 0; i < 16; i++) this.elements[i] = m.elements[i]; return this; }
+  multiplyMatrices(a, b) {
+    const e = new Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += a.elements[k * 4 + r] * b.elements[c * 4 + k];
+      e[c * 4 + r] = s;
+    }
+    for (let i = 0; i < 16; i++) this.elements[i] = e[i];
+    return this;
+  }
+  invert() {
+    const m = this.elements, row = [];
+    for (let r = 0; r < 4; r++) row.push([m[r], m[4 + r], m[8 + r], m[12 + r], r === 0 ? 1 : 0, r === 1 ? 1 : 0, r === 2 ? 1 : 0, r === 3 ? 1 : 0]);
+    for (let col = 0; col < 4; col++) {
+      let piv = col;
+      for (let r = col + 1; r < 4; r++) if (Math.abs(row[r][col]) > Math.abs(row[piv][col])) piv = r;
+      const tmp = row[col]; row[col] = row[piv]; row[piv] = tmp;
+      const d = row[col][col] || 1e-12;
+      for (let c = 0; c < 8; c++) row[col][c] /= d;
+      for (let r = 0; r < 4; r++) if (r !== col) { const f = row[r][col]; if (f !== 0) for (let c = 0; c < 8; c++) row[r][c] -= f * row[col][c]; }
+    }
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) m[c * 4 + r] = row[r][4 + c];
+    return this;
+  }
+}
+class Mat3 {
+  constructor() { this.elements = [1, 0, 0, 0, 1, 0, 0, 0, 1]; }
+  getNormalMatrix(m) {
+    const e = m.elements;
+    const A = [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
+    const det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+    const id = 1 / det;
+    const inv = [
+      [(A[1][1] * A[2][2] - A[1][2] * A[2][1]) * id, (A[0][2] * A[2][1] - A[0][1] * A[2][2]) * id, (A[0][1] * A[1][2] - A[0][2] * A[1][1]) * id],
+      [(A[1][2] * A[2][0] - A[1][0] * A[2][2]) * id, (A[0][0] * A[2][2] - A[0][2] * A[2][0]) * id, (A[0][2] * A[1][0] - A[0][0] * A[1][2]) * id],
+      [(A[1][0] * A[2][1] - A[1][1] * A[2][0]) * id, (A[0][1] * A[2][0] - A[0][0] * A[2][1]) * id, (A[0][0] * A[1][1] - A[0][1] * A[1][0]) * id]
+    ];
+    const N = [[inv[0][0], inv[1][0], inv[2][0]], [inv[0][1], inv[1][1], inv[2][1]], [inv[0][2], inv[1][2], inv[2][2]]];
+    this.elements = [N[0][0], N[1][0], N[2][0], N[0][1], N[1][1], N[2][1], N[0][2], N[1][2], N[2][2]];
+    return this;
+  }
+}
+class Vec3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  applyMatrix4(m) { const e = m.elements, x = this.x, y = this.y, z = this.z;
+    this.x = e[0] * x + e[4] * y + e[8] * z + e[12];
+    this.y = e[1] * x + e[5] * y + e[9] * z + e[13];
+    this.z = e[2] * x + e[6] * y + e[10] * z + e[14];
+    return this;
+  }
+  applyMatrix3(m) { const e = m.elements, x = this.x, y = this.y, z = this.z;
+    this.x = e[0] * x + e[3] * y + e[6] * z;
+    this.y = e[1] * x + e[4] * y + e[7] * z;
+    this.z = e[2] * x + e[5] * y + e[8] * z;
+    return this;
+  }
+  normalize() { const l = Math.hypot(this.x, this.y, this.z) || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
+}
+class Attr {
+  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; }
+  getX(i) { return this.array[i * this.itemSize]; }
+  getY(i) { return this.array[i * this.itemSize + 1]; }
+  getZ(i) { return this.itemSize > 2 ? this.array[i * this.itemSize + 2] : 0; }
+}
+class F32 extends Attr { constructor(array, itemSize) { super(array, itemSize); } }
+class Geo {
+  constructor() { this.attributes = {}; this.index = null; this.disposed = false; }
+  setAttribute(n, a) { this.attributes[n] = a; return this; }
+  setIndex(i) { this.index = i; return this; }
+  computeBoundingSphere() { return this; }
+  dispose() { this.disposed = true; }
+}
+class Obj3D {
+  constructor() { this.children = []; this.visible = true; this.userData = {}; this.parent = null;
+    this.position = new Vec3(); this.scale = new Vec3(1, 1, 1); this.rotation = { x: 0, y: 0, z: 0 };
+    this.matrixAutoUpdate = true;
+    this.matrix = new Mat4(); this.matrixWorld = new Mat4(); this.isMesh = false; }
+  add(c) { if (c.parent) c.parent.remove(c); c.parent = this; this.children.push(c); return c; }
+  remove(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parent = null; return this; }
+  traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); }
+  updateMatrix() {
+    if (!this.matrixAutoUpdate) return;
+    const e = this.matrix.elements, p = this.position, s = this.scale, cy = Math.cos(this.rotation.y), sy = Math.sin(this.rotation.y);
+    e[0] = cy * s.x; e[1] = 0; e[2] = -sy * s.x; e[3] = 0;
+    e[4] = 0; e[5] = s.y; e[6] = 0; e[7] = 0;
+    e[8] = sy * s.z; e[9] = 0; e[10] = cy * s.z; e[11] = 0;
+    e[12] = p.x; e[13] = p.y; e[14] = p.z; e[15] = 1;
+  }
+  updateWorldMatrix(up, down) {
+    if (up && this.parent) this.parent.updateWorldMatrix(true, false);
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    const p = this.parent ? this.parent.matrixWorld : new Mat4();
+    this.matrixWorld.copy(p).multiplyMatrices(p, this.matrix);
+    if (down) for (const c of this.children) c.updateWorldMatrix(false, true);
+  }
+}
+class Mesh extends Obj3D { constructor(geo, mat) { super(); this.isMesh = true; this.geometry = geo; this.material = mat; } }
+class Group extends Obj3D { constructor() { super(); this.isMesh = false; } }
+const batchingSrc = section(bin, 'function batchStatic(root', '// the dead: piled against the wall');
+const batchingCtx = vm.createContext({ THREE: { Matrix4: Mat4, Vector3: Vec3, Matrix3: Mat3, BufferGeometry: Geo, Float32BufferAttribute: F32, Mesh } });
+vm.runInContext(batchingSrc + '\nthis.batchStatic = batchStatic;', batchingCtx);
+const batchStatic = batchingCtx.batchStatic;
+function makeGeo(positions, noNormal = false) {
+  const g = new Geo();
+  g.setAttribute('position', new F32(positions.flat(), 3));
+  if (!noNormal) g.setAttribute('normal', new F32(positions.flatMap(() => [0, 1, 0]), 3));
+  g.setAttribute('uv', new F32(positions.flatMap((_, i) => [i * 0.1, i * 0.2]), 2));
+  const idx = [];
+  for (let i = 0; i + 2 < positions.length; i += 3) idx.push(i, i + 1, i + 2);
+  if (idx.length) g.setIndex(new F32(idx, 1));
+  return g;
+}
+const root = new Group();
+root.position.set(10, 5, 2);
+root.updateWorldMatrix(true, true);
+const matA = {}, matB = {}, matC = {};
+const a1 = new Mesh(makeGeo([[0, 0, 0], [1, 0, 0], [0, 1, 0]]), matA); a1.position.set(1, 2, 3); root.add(a1);
+const a2 = new Mesh(makeGeo([[0, 0, 0], [2, 0, 0], [0, 2, 0]]), matA); a2.scale.set(2, 1, 1); root.add(a2);
+const b1 = new Mesh(makeGeo([[5, 5, 5], [6, 5, 5], [5, 6, 5]]), matB); root.add(b1);
+const sharedGeo = makeGeo([[7, 7, 7], [8, 7, 7], [7, 8, 7]]);
+const b2 = new Mesh(sharedGeo, matB); root.add(b2);
+const c1 = new Mesh(makeGeo([[1, 1, 1], [2, 1, 1], [1, 2, 1]]), matC); root.add(c1);
+const hidden = new Mesh(makeGeo([[9, 9, 9], [10, 9, 9], [9, 10, 9]]), matA); hidden.userData.noBatch = true; root.add(hidden);
+const multi = new Mesh(sharedGeo, [matA, matB]); root.add(multi);
+// nested groups: their world transform must be baked, and a flagged group skips its subtree
+const matD = {};
+const nest = new Group();
+const nestMesh = new Mesh(makeGeo([[2, 2, 2], [3, 2, 2], [2, 3, 2]]), matD);
+nestMesh.position.set(3, 4, 5);
+nest.add(nestMesh); root.add(nest);
+const nest2 = new Group(); nest2.userData.noBatch = true;
+const nest2Mesh = new Mesh(makeGeo([[6, 6, 6], [7, 6, 6], [6, 7, 6]]), matD);
+nest2.add(nest2Mesh); root.add(nest2);
+root.updateWorldMatrix(true, true);
+const merged = batchStatic(root, { disposeGeometry: true });
+assert.equal(merged.length, 4, 'one merged mesh per material');
+let allMeshes = 0; root.traverse(o => { if (o.isMesh) allMeshes++; });
+assert.equal(allMeshes, 7, '4 merged + hidden + multi + skipped nested');
+const byMat = m => merged.find(o => o.material === m);
+const mergedA = byMat(matA), mergedB = byMat(matB), mergedC = byMat(matC);
+assert(mergedA && mergedB && mergedC, 'merged meshes exist');
+const flat = g => Array.from(g.attributes.position.array);
+assert.equal(mergedA.geometry.attributes.position.count, 6, 'a1+a2 vertices baked');
+assert.ok(flat(mergedA.geometry).some((v, i, a) => i % 3 === 0 && Math.abs(v - 1) < 1e-9 && Math.abs(a[i + 1] - 2) < 1e-9 && Math.abs(a[i + 2] - 3) < 1e-9), 'root translation not baked into local space');
+assert.ok(flat(mergedA.geometry).some((v, i, a) => i % 3 === 0 && Math.abs(v - 4) < 1e-9 && Math.abs(a[i + 1]) < 1e-9 && Math.abs(a[i + 2]) < 1e-9), 'per-mesh scale not baked');
+assert.equal(mergedB.geometry.attributes.position.count, 6, 'shared-geometry mesh merged');
+assert.ok(flat(mergedB.geometry).some((v, i, a) => i % 3 === 0 && Math.abs(v - 7) < 1e-9 && Math.abs(a[i + 1] - 7) < 1e-9), 'shared geometry vertices merged');
+assert.equal(mergedC.geometry.attributes.position.count, 3, 'single-mesh group still merges to one draw');
+const mergedD = byMat(matD);
+assert.equal(mergedD.geometry.attributes.position.count, 3, 'noBatch nested subtree skipped');
+assert.ok(flat(mergedD.geometry).some((v, i, a) => i % 3 === 0 && Math.abs(v - 5) < 1e-9 && Math.abs(a[i + 1] - 6) < 1e-9 && Math.abs(a[i + 2] - 7) < 1e-9), 'nested group transform baked');
+assert.equal(nest2Mesh.geometry.disposed, false, 'noBatch nested geometry kept');
+assert.equal(hidden.geometry.disposed, false, 'noBatch geometry kept');
+assert.equal(multi.geometry, sharedGeo, 'multi-material mesh kept');
+assert.equal(sharedGeo.disposed, false, 'shared geometry still used elsewhere is not disposed');
+assert.equal(c1.geometry.disposed, true, 'uniquely-used batched geometry disposed');
+assert.equal(a1.parent, null, 'removed meshes are detached');
+
+// Wiring: the mound batch and both mould batch passes exist and are used.
+assert(bin.includes('batchStatic(g, { disposeGeometry: true })'), 'defect internals are batched');
+assert(bin.includes('batchStatic(group, { disposeGeometry: true })'), 'mould static bits are batched');
+assert(bin.includes('rebuildMoundMesh()'), 'mound render mesh is rebuilt from records');
+assert(bin.includes('BSTAGE.moundMesh'), 'mound render mesh tracked for disposal');
+const defectSrc = section(bin, 'function defectMesh', 'function rescueWarn');
+assert(defectSrc.includes('warn.userData.noBatch = true'), 'warning disc stays separately animatable');
+const heapSrc = section(bin, 'function fillBinStageHeap', 'function clearBinStageHeap');
+assert(heapSrc.includes('BSTAGE.mounds.push({ x, y: -0.02, z, sx, sy, sz, ry: r() * TAU })'), 'mounds are collision records');
+assert(heapSrc.includes('rebuildMoundMesh()'), 'mound mesh rebuilt after heap creation');
+const moldSrc = section(bin, 'function buildMold', 'function moldKnock');
+assert(moldSrc.includes('plank.userData.noBatch = true'), 'rails stay individually animatable');
+assert(moldSrc.includes('shadow.userData.noBatch = true'), 'tray shadow not batched');
+assert(moldSrc.includes('inset.userData.noBatch = true'), 'inset texture map not batched');
+assert(moldSrc.includes('under.userData.noBatch = true'), 'under-floors not batched');
+const breakSrc = section(bin, 'function breakSpot', 'function socPopulate');
+assert(breakSrc.includes('Math.hypot(x-m.x,z-m.z)-m.sz*.75'), 'breakSpot uses mound records');
+const socSrc = section(bin, 'function socPopulate', 'function nearDiscard');
+assert(socSrc.includes('m.sy=.014') && socSrc.includes('rebuildMoundMesh()'), 'flatten writes records and rebuilds the mesh');
+
+// The mound rebuild itself: one render mesh for all records, replaced (and its
+// old geometry disposed) when a record changes such as the carton flatten.
+const rebuildSrc = section(bin, 'function rebuildMoundMesh', 'function fillBinStageHeap');
+const moundCtx = vm.createContext({
+  TAU: Math.PI * 2,
+  THREE: { Matrix4: Mat4, Vector3: Vec3, Matrix3: Mat3, BufferGeometry: Geo, Float32BufferAttribute: F32, Mesh, Group, SphereGeometry: function () { return makeGeo([[0, 0, 0], [1, 0, 0], [0, 1, 0]]); } },
+  BSTAGE: { set: new Group(), mounds: [
+    { x: 1, y: -0.02, z: 2, sx: 1, sy: 1, sz: 1, ry: 0 },
+    { x: 3, y: -0.02, z: 4, sx: 2, sy: 0.5, sz: 1.5, ry: 1 },
+    { x: 5, y: -0.02, z: 6, sx: 0.5, sy: 0.2, sz: 0.8, ry: 2 }
+  ], moundMesh: null, moundMat: {} }
+});
+vm.runInContext(batchingSrc + rebuildSrc + '\nthis.rebuildMoundMesh = rebuildMoundMesh;', moundCtx);
+const moundBStage = moundCtx.BSTAGE;
+moundCtx.rebuildMoundMesh();
+assert.equal(moundBStage.set.children.length, 1, 'all mounds baked into one render mesh');
+assert.equal(moundBStage.moundMesh.geometry.attributes.position.count, 9, 'all mound vertices kept');
+assert.equal(moundBStage.moundMesh.parent, moundBStage.set, 'mound render mesh is parented to the stage set');
+const firstMoundMesh = moundBStage.moundMesh;
+moundBStage.mounds[0].sy = 0.014; // flattened under the carton
+moundCtx.rebuildMoundMesh();
+assert.notEqual(moundBStage.moundMesh, firstMoundMesh, 'flatten rebuilds the render mesh');
+assert.equal(firstMoundMesh.geometry.disposed, true, 'old mound geometry disposed');
+assert.equal(moundBStage.moundMesh.geometry.attributes.position.count, 9, 'flatten keeps all vertices');
+
+console.log('Culling checks passed: render-pass restore, providers, main roots, bin stage roots, CPU gates, static batching.');

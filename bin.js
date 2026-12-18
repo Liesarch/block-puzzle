@@ -651,7 +651,7 @@ function loadTiles() {
 
 /* ---------- 19e. inside the bin: the set ---------- */
 const STAGE_BG = new THREE.Color('#dfe6e9'), STAGE_SUN = V3(-2.5, 20, 5), SUN_POS = sun.position.clone();
-const BSTAGE = { set: null, wall: null, floor: null, rim: null, heap: [], mounds: [], flies: [], c: V3(), R: 7, H: 16, buzz: 0, dripT: 2 };
+const BSTAGE = { set: null, wall: null, floor: null, rim: null, heap: [], mounds: [], moundMesh: null, flies: [], c: V3(), R: 7, H: 16, buzz: 0, dripT: 2 };
 const RAW_WOOD = canvasTex(512, 512, (c, w, h) => { // unplaned pine: pale, coarse, a little grubby
   const r = rngFrom(606); const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#ead2a2'); g.addColorStop(1, '#d8b682'); c.fillStyle = g; c.fillRect(0, 0, w, h);
   for (let i = 0; i < 520; i++) { const y = r() * h, x = r() * w, l = 60 + r() * 260; c.strokeStyle = i % 5 ? `rgba(128,82,40,${0.06 + r() * 0.12})` : `rgba(255,244,214,${0.18 + r() * 0.15})`; c.lineWidth = 0.8 + r() * 2.6; wrapDraw(w, h, x, y, l, (X, Y) => { c.beginPath(); c.moveTo(X, Y); c.bezierCurveTo(X + l * 0.3, Y - 4, X + l * 0.7, Y + 4, X + l, Y + 1.5); c.stroke(); }); }
@@ -888,7 +888,89 @@ function stageRot(p, rot, variant) { // rotting colours and mould, as in the bin
     ageSurface(p,variant,rot);
   }
 }
+// Merge static, single-material meshes under root into one mesh per material.
+// Each merged mesh stays a child of root and its vertices are baked into root's
+// local space, so transforms and lighting are unchanged. Hidden meshes, multi-
+// material meshes and anything flagged noBatch are left alone. Original geometries
+// are disposed only when nothing else still uses them. Used for the bin-stage muck
+// mounds and the static bits of the mould (nails, rings, tape, defect internals).
+function batchStatic(root, { disposeGeometry = false } = {}) {
+  if (!root || !root.traverse) return [];
+  root.updateWorldMatrix(true, true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  const groups = new Map(), remove = [];
+  const visit = o => {
+    if (o.userData.noBatch) return; // a flagged group skips its whole subtree
+    if (!o.isMesh || o === root || !o.visible || o.isSkinnedMesh) { for (const c of o.children) visit(c); return; }
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (mats.length !== 1) return; // multi-material meshes already draw as one logical object
+    const mat = mats[0];
+    if (!mat || !o.geometry || !o.geometry.attributes.position) return;
+    const src = o.geometry, pos = src.attributes.position, nor = src.attributes.normal, uva = src.attributes.uv;
+    let g = groups.get(mat);
+    if (!g) { g = { mat, pos: [], nor: [], uv: [], idx: [], hasNor: !!nor, hasUV: !!uva }; groups.set(mat, g); }
+    else if ((!!nor) !== g.hasNor || (!!uva) !== g.hasUV) return; // mixed attribute sets stay unbatched
+    const local = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    const p0 = g.pos.length / 3;
+    nm.getNormalMatrix(local);
+    for (let i = 0; i < pos.count; i++) {
+      v1.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(local);
+      g.pos.push(v1.x, v1.y, v1.z);
+      if (nor) { v2.set(nor.getX(i), nor.getY(i), nor.getZ(i)).applyMatrix3(nm).normalize(); g.nor.push(v2.x, v2.y, v2.z); }
+      if (uva) g.uv.push(uva.getX(i), uva.getY(i));
+    }
+    if (src.index) for (let i = 0; i < src.index.count; i++) g.idx.push(src.index.getX(i) + p0);
+    else for (let i = 0; i < pos.count; i++) g.idx.push(i + p0);
+    remove.push(o);
+  };
+  for (const c of root.children) visit(c);
+  if (!remove.length) return [];
+  for (const o of remove) if (o.parent) o.parent.remove(o);
+  const still = new Set();
+  root.traverse(o => { if (o.isMesh && o.geometry) still.add(o.geometry); });
+  const out = [];
+  for (const g of groups.values()) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+    if (g.nor.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3));
+    if (g.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
+    if (g.idx.length) geo.setIndex(g.idx);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, g.mat);
+    root.add(mesh);
+    out.push(mesh);
+  }
+  if (disposeGeometry) for (const o of remove) if (!still.has(o.geometry)) o.geometry.dispose();
+  return out;
+}
+
 // the dead: piled against the wall all the way round
+// The mounds are static props: bake their transforms into one shared-material mesh.
+// BSTAGE.mounds keeps the collision/flatten records; rebuildMoundMesh() rewrites
+// the render mesh whenever those records change (creation, or flattening under a carton).
+function rebuildMoundMesh() {
+  if (BSTAGE.moundMesh) {
+    BSTAGE.set.remove(BSTAGE.moundMesh);
+    BSTAGE.moundMesh.geometry.dispose();
+    BSTAGE.moundMesh = null;
+  }
+  if (!BSTAGE.mounds.length) return;
+  const g = new THREE.Group();
+  for (const m of BSTAGE.mounds) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 8, 0, TAU, 0, Math.PI / 2), BSTAGE.moundMat);
+    mesh.position.set(m.x, m.y || 0, m.z);
+    mesh.scale.set(m.sx, m.sy, m.sz);
+    mesh.rotation.y = m.ry || 0;
+    g.add(mesh);
+  }
+  batchStatic(g, { disposeGeometry: true });
+  if (g.children.length) {
+    const mesh = g.children[0];
+    BSTAGE.set.add(mesh); // add() reparents, so capture it before/at assignment
+    BSTAGE.moundMesh = mesh;
+  }
+}
 function fillBinStageHeap(R) {
   clearBinStageHeap();
   const cx = BSTAGE.c.x, cz = BSTAGE.c.z, Rr = BSTAGE.R, r = rngFrom(hash32(R.T * 7 + 3)), recs = [];
@@ -916,14 +998,17 @@ function fillBinStageHeap(R) {
     BSTAGE.heap.push(p);
   }
   for (let i = 0; i < 14; i++) { // muck heaped between them, deepest against the wall
-    const a = Math.PI * (0.8 + 1.4 * r()), rad = Rr - 0.3 - r() * 0.7, m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 8, 0, TAU, 0, Math.PI / 2), BSTAGE.moundMat);
-    m.scale.set(0.7 + r() * 0.9, 0.1 + r() * 0.18, 0.5 + r() * 0.6); m.rotation.y = r() * TAU; m.position.set(cx + Math.cos(a) * rad, -0.02, cz + Math.sin(a) * rad); if (nearDiscard(m.position.x,m.position.z,Math.max(m.scale.x,m.scale.z))) {m.geometry.dispose();continue;}
-    BSTAGE.set.add(m); BSTAGE.mounds.push(m);
+    const a = Math.PI * (0.8 + 1.4 * r()), rad = Rr - 0.3 - r() * 0.7;
+    const sx = 0.7 + r() * 0.9, sy = 0.1 + r() * 0.18, sz = 0.5 + r() * 0.6, x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+    if (nearDiscard(x, z, Math.max(sx, sz))) continue;
+    BSTAGE.mounds.push({ x, y: -0.02, z, sx, sy, sz, ry: r() * TAU });
   }
+  rebuildMoundMesh();
 }
 function clearBinStageHeap() {
   for (const p of BSTAGE.heap) disposeModel(p); BSTAGE.heap.length = 0;
-  for (const m of BSTAGE.mounds) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); } BSTAGE.mounds.length = 0;
+  if (BSTAGE.moundMesh) { BSTAGE.set.remove(BSTAGE.moundMesh); BSTAGE.moundMesh.geometry.dispose(); BSTAGE.moundMesh = null; }
+  BSTAGE.mounds.length = 0;
 }
 // The whole bin set, as one bounding sphere: used both by render culling and to
 // pause the ambient society simulation while the camera is away at the kiln/edge.
@@ -1142,7 +1227,7 @@ function breakSpot(sc,homes,V) {
       const m=p.m.root;
       if(m.visible)d=Math.min(d,Math.hypot(x-m.position.x,z-m.position.z)-bodyRad(p,m.scale.x));
     }
-    for(const m of BSTAGE.mounds) d=Math.min(d,Math.hypot(x-m.position.x,z-m.position.z)-m.scale.z*.75);
+    for(const m of BSTAGE.mounds) d=Math.min(d,Math.hypot(x-m.x,z-m.z)-m.sz*.75);
     if(d>score){score=d;best=V3(x,0,z);best.r=rad;}
   }
   return best;
@@ -1184,9 +1269,13 @@ function socPopulate(T) {
   if(opening)homes.push(opening);
   const sleeper=seatSleeper(r,T,homes,V,want);
   // Flatten just the muck underneath the cardboard when the floor is rebuilt.
-  if(sleeper) for(const m of BSTAGE.mounds) {
-    const d=Math.hypot(m.position.x-sleeper.wp.x,m.position.z-sleeper.wp.z);
-    if(d<Math.max(m.scale.x,m.scale.z)+sleeper.sc*2) m.scale.y=.014;
+  if(sleeper) {
+    let changed = false;
+    for(const m of BSTAGE.mounds) {
+      const d=Math.hypot(m.x-sleeper.wp.x,m.z-sleeper.wp.z);
+      if(d<Math.max(m.sx,m.sz)+sleeper.sc*2) { m.sy=.014; changed=true; }
+    }
+    if(changed) rebuildMoundMesh();
   }
   // On a narrow phone the random seats often all end up off screen.
   // Prefer the same free side aisle for two of the regular residents.
@@ -1827,8 +1916,13 @@ function defectMesh(kind, x, y, n, seed) {
   }
   // lit up red while a block is held over it, so it is plain which square is in the way
   const warn = new THREE.Mesh(new THREE.PlaneGeometry(cs * 1.3, cs * 1.3), new THREE.MeshBasicMaterial({ map: WARN_TEX, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
-  warn.rotation.x = -Math.PI / 2; warn.position.y = 0.02; warn.renderOrder = 9; warn.visible = false; g.add(warn); // drawn over the block held above it, so it is seen
-  g.userData = { kind, cx: x, cy: y, warn, warnT: 0, warnK: 0, shake: 0 }; return g;
+  warn.rotation.x = -Math.PI / 2; warn.position.y = 0.02; warn.renderOrder = 9; warn.visible = false; warn.userData.noBatch = true; g.add(warn); // drawn over the block held above it, so it is seen
+  // The static parts of the defect (splinters, nail shafts, flaps) share materials:
+  // bake them into one mesh per material. The warning disc stays separate because
+  // it fades and its owner shakes as a group.
+  batchStatic(g, { disposeGeometry: true });
+  // the whole defect is kept out of the board-wide pass; its internals are batched above
+  g.userData = { kind, cx: x, cy: y, warn, warnT: 0, warnK: 0, shake: 0, noBatch: true }; return g;
 }
 function rescueWarn(p, at, ok) { // which broken squares the block held up there would land on
   const D = BOARD.defects; if (!D || !D.length) return; let any = false;
@@ -1845,12 +1939,12 @@ function buildMold(n, defects, kinds, outside = [], seed = 1) {
   const cs = BOARD.cs, depth = TOP * cs + 0.08, top = BOARD.surf + depth, h = INSET / 2;
   BOARD.moldTop = top;
   const lay = moldLayout(n, outside, seed); BOARD.cellMat = lay.cellMat; BOARD.rails = [];
-  const shadow = blobMesh(INSET + 1.9, INSET + 2.1, 0.5); shadow.name = 'tray-shadow'; shadow.position.set(0.12, 0.004, 0.25); group.add(shadow);
+  const shadow = blobMesh(INSET + 1.9, INSET + 2.1, 0.5); shadow.name = 'tray-shadow'; shadow.userData.noBatch = true; shadow.position.set(0.12, 0.004, 0.25); group.add(shadow);
   const insetMat = new THREE.MeshStandardMaterial({ map: scrapMoldTexture(n, outside, defects, kinds, seed, lay), roughness: 0.86, alphaTest: 0.5 }); insetMat.userData.ownMap = true;
-  const inset = new THREE.Mesh(new THREE.PlaneGeometry(INSET, INSET), insetMat); inset.userData.ownMat = true;
+  const inset = new THREE.Mesh(new THREE.PlaneGeometry(INSET, INSET), insetMat); inset.userData.ownMat = true; inset.userData.noBatch = true;
   inset.rotation.x = -Math.PI / 2; inset.position.y = BOARD.surf + 0.002; group.add(inset);
   // under the boards: a dark floor so nothing shows through the gaps
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(INSET, INSET), new THREE.MeshBasicMaterial({ color: 0x2a2015 })); under.userData.ownMat = true; under.rotation.x = -Math.PI / 2; under.position.y = BOARD.surf - 0.03; under.visible = !outside.length; group.add(under);
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(INSET, INSET), new THREE.MeshBasicMaterial({ color: 0x2a2015 })); under.userData.ownMat = true; under.userData.noBatch = true; under.rotation.x = -Math.PI / 2; under.position.y = BOARD.surf - 0.03; under.visible = !outside.length; group.add(under);
   // round the edge: whatever planks there were, of whatever height, overlapping at the corners
   const r = rngFrom(seed ^ 0x2c1b3c6d);
   for (const run of boundaryRuns(n, outside)) {
@@ -1867,6 +1961,7 @@ function buildMold(n, defects, kinds, outside = [], seed = 1) {
       const along = (a0 + a1) / 2, across = fixed + sign * (t / 2 + 0.002);
       plank.position.set(horiz ? along : across, ht / 2, horiz ? across : along);
       plank.rotation.y = (r() - 0.5) * 0.035; plank.rotation[horiz ? 'x' : 'z'] = (r() - 0.5) * 0.025 * sign;
+      plank.userData.noBatch = true; // rails wobble individually
       group.add(plank); BOARD.rails.push({ m: plank, base: plank.rotation.clone(), y0: plank.position.y, w: 0, v: 0 });
       if (r() < 0.55) for (const end of [a0 + 0.1, a1 - 0.1]) { if (r() < 0.4) continue; const nh = new THREE.Mesh(NAIL_HEAD, SCRAP_MATS.nail); nh.position.set(horiz ? end : across, ht + 0.008, horiz ? across : end); group.add(nh); }
       if (!last && r() < 0.6) { // the joint, taped over
@@ -1882,6 +1977,9 @@ function buildMold(n, defects, kinds, outside = [], seed = 1) {
     for (let i = 0; i < 3; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 6, 16), RUST); ring.rotation.x = Math.PI / 2 + (r() - 0.5) * 0.4; ring.rotation.y = (r() - 0.5) * 0.4; ring.position.set(cx + Math.sign(cx) * 0.11, (cz > 0 ? 0.3 : top) * (0.3 + i * 0.22), cz + Math.sign(cz) * 0.11); group.add(ring); }
   }
   BOARD.defects = defects.map((c, i) => { const d = defectMesh(kinds[i], c % n, (c / n) | 0, n, hash32(c * 17 + i + seed)); group.add(d); return d; });
+  // Nails, joint tape and corner wire never move on their own (the planks they
+  // sit near do, but they are not parented to them): bake the static set by material.
+  batchStatic(group, { disposeGeometry: true });
   group.position.set(0, 0, 0); group.rotation.set(0, 0, 0); group.visible = true;
 }
 // set down on it: it rattles, and what is under the block decides the sound
