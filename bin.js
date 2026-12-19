@@ -651,7 +651,7 @@ function loadTiles() {
 
 /* ---------- 19e. inside the bin: the set ---------- */
 const STAGE_BG = new THREE.Color('#dfe6e9'), STAGE_SUN = V3(-2.5, 20, 5), SUN_POS = sun.position.clone();
-const BSTAGE = { set: null, wall: null, floor: null, rim: null, heap: [], mounds: [], moundMesh: null, flies: [], c: V3(), R: 7, H: 16, buzz: 0, dripT: 2 };
+const BSTAGE = { set: null, heapRoot: null, heapBatch: [], wall: null, floor: null, rim: null, heap: [], mounds: [], moundMesh: null, flies: [], c: V3(), R: 7, H: 16, buzz: 0, dripT: 2 };
 const RAW_WOOD = canvasTex(512, 512, (c, w, h) => { // unplaned pine: pale, coarse, a little grubby
   const r = rngFrom(606); const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#ead2a2'); g.addColorStop(1, '#d8b682'); c.fillStyle = g; c.fillRect(0, 0, w, h);
   for (let i = 0; i < 520; i++) { const y = r() * h, x = r() * w, l = 60 + r() * 260; c.strokeStyle = i % 5 ? `rgba(128,82,40,${0.06 + r() * 0.12})` : `rgba(255,244,214,${0.18 + r() * 0.15})`; c.lineWidth = 0.8 + r() * 2.6; wrapDraw(w, h, x, y, l, (X, Y) => { c.beginPath(); c.moveTo(X, Y); c.bezierCurveTo(X + l * 0.3, Y - 4, X + l * 0.7, Y + 4, X + l, Y + 1.5); c.stroke(); }); }
@@ -687,6 +687,9 @@ function stageCullBounds() {
 function buildBinStageSet() {
   const set = new THREE.Group(); set.visible = false; scene.add(set); BSTAGE.set = set;
   CULL.addRoot(set, stageCullBounds);
+  // Static heap debris gets batched together; keep its own root so the merged
+  // meshes can be replaced wholesale when the heap is rebuilt.
+  const heapRoot = new THREE.Group(); set.add(heapRoot); BSTAGE.heapRoot = heapRoot;
   // the steel wall, seen from inside (the near side is left open, like a doll's house)
   const wt = canvasTex(512, 1024, (c, w, h) => {
     const r = rngFrom(2024); c.fillStyle = '#d5dce0'; c.fillRect(0, 0, w, h);
@@ -988,7 +991,7 @@ function fillBinStageHeap(R) {
     if (!p) continue;
     // round the back and the sides; the near side stays clear for the ones waiting
     const a = Math.PI * (0.9 + 1.2 * (i + r() * 0.8) / n), row = i % 3, rad = Rr - 0.4 - row * 0.4 - r() * 0.2, s = clamp(G.rackScale * (1.0 + r() * 0.35), 0.42, 0.85);
-    const m = p.m; m.shadow.visible = false; BSTAGE.set.add(m.root);
+    const m = p.m; m.shadow.visible = false; BSTAGE.heapRoot.add(m.root);
     m.root.position.set(cx + Math.cos(a) * rad, (row === 0 ? 0.16 : row === 1 ? 0.02 : -0.08) * s - r() * 0.12 * s, cz + Math.sin(a) * rad); // piled against the wall, half sunk in the muck
     m.root.rotation.set((r() - 0.5) * 0.9, r() * TAU, (r() - 0.5) * 0.9); m.root.scale.setScalar(s);
     if (m.face) { m.face.material = faceMat('clouded', false); for (const pu of m.pupils) pu.g.visible = false; }
@@ -1004,9 +1007,37 @@ function fillBinStageHeap(R) {
     BSTAGE.mounds.push({ x, y: -0.02, z, sx, sy, sz, ry: r() * TAU });
   }
   rebuildMoundMesh();
+  // Collapse the static debris into one mesh per material. The slabs are
+  // multi-material and stay individual; faces/shared parts merge globally.
+  // Original geometries are kept because several are shared with live models
+  // outside the heap (pupils/limbs/faces); merged geometries are owned here.
+  BSTAGE.heapBatch = batchStatic(BSTAGE.heapRoot, { disposeGeometry: false });
+  if (BSTAGE.heapBatch.length) {
+    // batchStatic rebuilds meshes with default render orders; restore the face
+    // decal/plane order so the baked faces still sit correctly on the slabs.
+    const roByMat = new Map();
+    for (const p of BSTAGE.heap) {
+      const f = p.m && p.m.face;
+      if (!f) continue;
+      const ro = f.userData.decal ? -3 : 2, mat = f.material;
+      const prev = roByMat.get(mat);
+      if (prev === undefined || ro < prev) roByMat.set(mat, ro);
+    }
+    for (const mesh of BSTAGE.heapBatch) {
+      const ro = roByMat.get(mesh.material);
+      if (ro !== undefined) mesh.renderOrder = ro;
+    }
+  }
 }
 function clearBinStageHeap() {
   for (const p of BSTAGE.heap) disposeModel(p); BSTAGE.heap.length = 0;
+  if (BSTAGE.heapBatch) {
+    for (const mesh of BSTAGE.heapBatch) {
+      if (mesh.parent) mesh.parent.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    BSTAGE.heapBatch = [];
+  }
   if (BSTAGE.moundMesh) { BSTAGE.set.remove(BSTAGE.moundMesh); BSTAGE.moundMesh.geometry.dispose(); BSTAGE.moundMesh = null; }
   BSTAGE.mounds.length = 0;
 }
@@ -1517,8 +1548,74 @@ function socDrop(q) {
   setMood(p, 'fall'); SOC.fallen.push(p); animateFallen(p, 0); SND.fallWhoosh && SND.fallWhoosh(p);
   if (SOC.fallen.length > 9) { const old = SOC.fallen.find(f => f.fall.phase === 'lie'); if (old) { old.fall.phase = 'sink'; old.fall.t = 0; } }
 }
+function batchFallen(p) {
+  if (!p.m || p.batched || p.batchFailed) return;
+  const F = p.fall;
+  if (!F || F.phase !== 'lie' || F.glanceAt != null || F.t < 1.5) return;
+  if (F.impact != null && F.t - F.impact < 1.25) return;
+  // Keep the rot overlay dynamic; the rest of the model can be baked. Dull the
+  // eyes first so the bake matches how the block looks after it has lain a
+  // while (the live path dulls them at 1.75s).
+  dullEyes(p, true);
+  const mold = p.m.mold;
+  if (mold) mold.userData.noBatch = true;
+  const merged = batchStatic(p.m.root, { disposeGeometry: false });
+  if (!merged.length) { if (mold) mold.userData.noBatch = false; p.batchFailed = true; return; }
+  // The original face/decal meshes are now inside the merged geometry; leave
+  // the references so disposal can still free their decal buffers (the merged
+  // copies are independent geometries).
+  p.m.batchMeshes = merged;
+  p.batched = true;
+  p._bt = 0;
+  // batchStatic rebuilds meshes with default render orders; restore the face/
+  // pupil draw order so the baked decal still sits on top of the slab.
+  const faceMat = p.m.face && p.m.face.material;
+  const faceRO = p.m.face?.userData.decal ? -3 : 2;
+  const pupilMats = new Set((p.m.pupils || []).map(pu => pu.d.material));
+  for (const mesh of merged) {
+    if (mesh.material === faceMat) mesh.renderOrder = faceRO;
+    else if (pupilMats.has(mesh.material)) mesh.renderOrder = 3;
+  }
+  p.m.root.position.set(p.wp.x, p.wp.y, p.wp.z);
+  p.m.root.scale.setScalar(p.sc);
+  p.m.root.rotation.set(0, p.heading, 0);
+  p.m.shadow.visible = true;
+  p.m.shadow.position.set(p.wp.x + 0.07, 0.006, p.wp.z + 0.1);
+  p.m.shadow.scale.setScalar(p.sc);
+  p.m.shadow.material.opacity = 0.5;
+  p.m.shadow.rotation.z = -p.heading;
+}
+
 function animateFallen(p, dt) {
   const F = p.fall, m = p.m; if (!m) return; F.t += dt;
+  if (p.batched) {
+    if (F.phase === 'sink') {
+      // keep the slow sink; the baked geometry just rides the root down
+      p.wp.y = -0.5 * smooth(F.t / 4);
+      if (F.t > 4) {
+        disposeModel(p);
+        const i = SOC.fallen.indexOf(p);
+        if (i >= 0) SOC.fallen.splice(i, 1);
+        return;
+      }
+    } else if (F.phase === 'lie' && F.impact != null) {
+      const age = clamp(F.t / 45);
+      m.capMat.color.setRGB(1 - 0.48 * age, 1 - 0.52 * age, 1 - 0.58 * age);
+    }
+    m.root.position.set(p.wp.x, p.wp.y, p.wp.z);
+    m.root.scale.setScalar(p.sc);
+    m.root.rotation.set(0, p.heading, 0);
+    p._bt = (p._bt || 0) + dt;
+    if (p._bt < 0.25) return;
+    p._bt = 0;
+    if (F.phase === 'lie' && F.impact != null && F.t > 14) ageSurface(p, p.id, smooth((F.t - 14) / 42) * .62);
+    m.shadow.visible = true;
+    m.shadow.position.set(p.wp.x + 0.07, 0.006, p.wp.z + 0.1);
+    m.shadow.scale.setScalar(p.sc);
+    m.shadow.material.opacity = 0.5;
+    m.shadow.rotation.z = -p.heading;
+    return;
+  }
   let sy = 1, prop=0;
   if (F.phase === 'air') {
     F.vy -= 17 * dt;
@@ -1576,6 +1673,8 @@ function animateFallen(p, dt) {
   poseArms(p,flying?'flail':prop>0.01?'brace':'hide',dt);
   poseLegs(p,flying?'kick':'hide',dt);updateFace(p,dt);
   m.shadow.visible = true; m.shadow.position.set(p.wp.x + 0.07, 0.006, p.wp.z + 0.1); m.shadow.scale.setScalar(p.sc*(flying ? clamp(1.15-p.wp.y/6,0.15,1.12) : 1)); m.shadow.material.opacity=flying?clamp(0.7-p.wp.y/12,0.16,0.66):0.5; m.shadow.rotation.z = -p.heading;
+  // Once settled, bake the model and stop posing its face/limbs every frame.
+  batchFallen(p);
 }
 // whoever is near goes over to look, then drifts back
 function socNotice(f) {
@@ -1655,7 +1754,11 @@ function socUpdate(dt) {
   runGameTimers();
   if (!stageInView()) return;
   if(SOC.spat && (G.time-SOC.spat.start>1.77 || lessMotion.matches || G.rescue.phase!=='play' || G.cut || G.hold || SOC.glowK)) SOC.spat=null;
-  binSeparate();
+  // Separation is the O(n^2) part of the bin update; run it at 30 Hz while
+  // rendering/animation stays at display rate. Baked/settled blocks are
+  // almost never moving, so they need correcting no more often than this.
+  SOC._sepAcc = (SOC._sepAcc || 0) + dt;
+  if (SOC._sepAcc >= 1 / 30) { SOC._sepAcc = 0; binSeparate(); }
   for (const p of SOC.res) animateResident(p, dt);
   for (let i = SOC.fallen.length - 1; i >= 0; i--) animateFallen(SOC.fallen[i], dt);
   for (let i = SOC.queue.length - 1; i >= 0; i--) if (G.time >= SOC.queue[i].when) { const q = SOC.queue[i]; SOC.queue.splice(i, 1); socDrop(q); }

@@ -1743,6 +1743,13 @@ function addMold(p, variant) {
 }
 function disposeModel(p) {
   const m = p.m; if (!m) return;
+  if (m.batchMeshes) {
+    for (const mesh of m.batchMeshes) {
+      if (mesh.parent) mesh.parent.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    m.batchMeshes = null;
+  }
   clearBonds(p);m.spots?.dispose?.();
   if (m.root.parent) m.root.parent.remove(m.root); if (m.shadow.parent) m.shadow.parent.remove(m.shadow);
   if (m.face && m.face.userData.decal) dropFaceDecal(m.face); if (m.faceDecals) { for (const d of m.faceDecals) dropFaceDecal(d); m.faceDecals = null; }
@@ -7771,7 +7778,7 @@ const BIN_UNLOCK_LEVEL = 20;
 async function loadBinStage() {
   await new Promise((resolve,reject) => {
     const script = document.createElement('script');
-    script.src = 'bin.js?v=20';
+    script.src = 'bin.js?v=21';
     script.onload = resolve; script.onerror = reject;
     document.head.appendChild(script);
   });

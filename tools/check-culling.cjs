@@ -473,6 +473,28 @@ assert(breakSrc.includes('Math.hypot(x-m.x,z-m.z)-m.sz*.75'), 'breakSpot uses mo
 const socSrc = section(bin, 'function socPopulate', 'function nearDiscard');
 assert(socSrc.includes('m.sy=.014') && socSrc.includes('rebuildMoundMesh()'), 'flatten writes records and rebuilds the mesh');
 
+// Moving trash blocks: the heap is batched as a static group, and settled
+// fallen blocks are baked so their face/limbs stop being posed every frame.
+const heapBuildSrc = section(bin, 'function fillBinStageHeap', 'function clearBinStageHeap');
+assert(heapBuildSrc.includes('BSTAGE.heapRoot.add(m.root)'), 'heap debris uses its own batch root');
+assert(heapBuildSrc.includes('batchStatic(BSTAGE.heapRoot, { disposeGeometry: false })'), 'heap debris is batched');
+assert(heapBuildSrc.includes('roByMat'), 'heap face draw orders are restored after batching');
+const heapClearSrc = section(bin, 'function clearBinStageHeap', 'function stageInView');
+assert(heapClearSrc.includes('BSTAGE.heapBatch'), 'heap batch is removed on rebuild');
+const batchFallSrc = section(bin, 'function batchFallen', 'function animateFallen');
+assert(batchFallSrc.includes('p.batched = true'), 'settled fallen block is batched');
+assert(batchFallSrc.includes('disposeGeometry: false'), 'shared geometry is kept when batching a model');
+assert(batchFallSrc.includes('dullEyes(p, true)'), 'baked fallen blocks are dull-eyed, matching the live look');
+assert(batchFallSrc.includes('p.batchFailed'), 'unbatchable models are not retried every frame');
+const animFallSrc = section(bin, 'function animateFallen', 'function socNotice');
+assert(animFallSrc.includes('if (p.batched)'), 'batched fallen block skips per-frame posing');
+assert(animFallSrc.includes('p._bt < 0.25'), 'batched fallen aging/shadow is throttled');
+const socSrc2 = section(bin, 'function socUpdate', 'const BUBBLE_GEO');
+assert(socSrc2.includes('SOC._sepAcc'), 'bin separation is throttled');
+assert(socSrc2.includes('1 / 30'), 'bin separation runs at 30 Hz');
+const disposeSrc = section(host, 'function disposeModel(p)', 'function disposeGhost');
+assert(disposeSrc.includes('m.batchMeshes'), 'batched merged geometry is disposed');
+
 // The mound rebuild itself: one render mesh for all records, replaced (and its
 // old geometry disposed) when a record changes such as the carton flatten.
 const rebuildSrc = section(bin, 'function rebuildMoundMesh', 'function fillBinStageHeap');
